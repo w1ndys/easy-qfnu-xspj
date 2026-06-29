@@ -197,3 +197,6 @@ http_data/
 main.exe
 main.build/
 main.dist/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
