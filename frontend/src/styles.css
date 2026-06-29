@@ -1,0 +1,164 @@
+:root {
+  --cookie-brown: #8b5a2b;
+  --cookie-brown-dark: #5f3b1f;
+  --cookie-cream: #fff7ed;
+  --cookie-card: #fffaf3;
+  --page-max-width: 520px;
+  background: var(--cookie-cream);
+  color: #2f2218;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at top left, rgba(139, 90, 43, 0.16), transparent 32%),
+    var(--cookie-cream);
+}
+
+.page {
+  min-height: 100vh;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding-bottom: 72px;
+}
+
+.login-page {
+  padding: 12px 0 48px;
+}
+
+.hero-card,
+.detail-head,
+.section-title {
+  margin: 16px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #9a6a3a, #6d4323);
+  color: #fff;
+  box-shadow: 0 16px 40px rgba(95, 59, 31, 0.18);
+}
+
+.hero-card h1,
+.detail-head h1,
+.section-title h2 {
+  margin: 8px 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.hero-card p,
+.detail-head p,
+.section-title p {
+  margin: 0;
+  opacity: 0.86;
+  line-height: 1.45;
+  font-size: 13px;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: #ffe2b6;
+  color: var(--cookie-brown-dark);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.form-card {
+  margin-top: 12px;
+}
+
+.top-notice {
+  margin: 0 16px 12px;
+  border-radius: 14px;
+}
+
+.reminder-card {
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(139, 90, 43, 0.08);
+  box-shadow: 0 10px 24px rgba(95, 59, 31, 0.06);
+}
+
+.reminder-card .van-cell__title {
+  color: var(--cookie-brown-dark);
+}
+
+.reminder-card .van-cell__label {
+  color: #6f5a48;
+  line-height: 1.55;
+}
+
+.action-area {
+  display: grid;
+  gap: 12px;
+  padding: 18px 16px;
+}
+
+.captcha-button {
+  width: 96px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid rgba(139, 90, 43, 0.2);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.captcha-button img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.course-list {
+  padding: 6px 0 24px;
+}
+
+.van-card {
+  margin: 12px 16px;
+  border-radius: 18px;
+  background: var(--cookie-card);
+  box-shadow: 0 10px 24px rgba(95, 59, 31, 0.08);
+}
+
+.detail-head strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 44px;
+  line-height: 1;
+}
+
+.eyebrow {
+  display: inline-flex;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 12px;
+}
+
+.preset-bar {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 12px 16px;
+  background: rgba(255, 247, 237, 0.94);
+  backdrop-filter: blur(12px);
+}
+
+.indicator-list {
+  padding: 8px 0 20px;
+}
+
+.indicator-card {
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(139, 90, 43, 0.08);
+}
+
+.detail-page {
+  padding-bottom: 96px;
+}

@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { showConfirmDialog, showFailToast, showLoadingToast, showSuccessToast } from "vant";
+import {
+  buildPreset,
+  getEvaluationDetail,
+  getSessionId,
+  submitEvaluation,
+  type EvaluationDetail,
+} from "../services/api";
+
+const route = useRoute();
+const router = useRouter();
+const detail = ref<EvaluationDetail | null>(null);
+const selections = ref<Record<string, string>>({});
+const loading = ref(false);
+const submitting = ref(false);
+
+const sessionId = computed(() => getSessionId());
+const courseId = computed(() => String(route.params.id));
+const selectedTotal = computed(() => {
+  if (!detail.value) return 0;
+  return detail.value.indicators.reduce((sum, indicator) => {
+    const selected = selections.value[indicator.id];
+    const option = indicator.options.find((item) => item.option_id === selected);
+    return sum + (option?.score || 0);
+  }, 0);
+});
+
+async function loadDetail() {
+  if (!sessionId.value) {
+    router.replace("/login");
+    return;
+  }
+  const toast = showLoadingToast({ message: "加载详情...", forbidClick: true, duration: 0 });
+  try {
+    loading.value = true;
+    detail.value = await getEvaluationDetail(sessionId.value, courseId.value);
+    selections.value = { ...detail.value.selections };
+  } catch (error) {
+    showFailToast((error as Error).message);
+  } finally {
+    loading.value = false;
+    toast.close();
+  }
+}
+
+async function applyPreset(targetScore: number) {
+  try {
+    const preset = await buildPreset(sessionId.value, courseId.value, targetScore);
+    selections.value = preset.selections;
+    showSuccessToast(`已选择 ${preset.total_score} 分组合`);
+  } catch (error) {
+    showFailToast((error as Error).message);
+  }
+}
+
+async function confirmSubmit() {
+  if (!detail.value) return;
+  await showConfirmDialog({
+    title: "确认提交",
+    message: `即将提交 ${detail.value.course_name}，当前总分 ${selectedTotal.value.toFixed(2)}。`,
+  });
+  const toast = showLoadingToast({ message: "提交中...", forbidClick: true, duration: 0 });
+  try {
+    submitting.value = true;
+    const result = await submitEvaluation(sessionId.value, courseId.value, selections.value);
+    if (result.ok) {
+      showSuccessToast(result.message || "提交成功");
+      router.replace("/evaluations");
+    } else {
+      showFailToast(result.message || "提交结果异常");
+    }
+  } catch (error) {
+    showFailToast((error as Error).message);
+  } finally {
+    submitting.value = false;
+    toast.close();
+  }
+}
+
+onMounted(loadDetail);
+</script>
+
+<template>
+  <main class="page detail-page">
+    <van-nav-bar title="评教详情" left-text="返回" left-arrow @click-left="router.back()" />
+
+    <template v-if="detail">
+      <section class="detail-head">
+        <span class="eyebrow">{{ detail.teacher_name }}</span>
+        <h1>{{ detail.course_name }}</h1>
+        <p>当前选择总分</p>
+        <strong>{{ selectedTotal.toFixed(2) }}</strong>
+      </section>
+
+      <van-sticky :offset-top="0">
+        <div class="preset-bar">
+          <van-button round size="small" type="primary" @click="applyPreset(100)">100分</van-button>
+          <van-button round size="small" type="primary" plain @click="applyPreset(98)">98分</van-button>
+          <van-button round size="small" type="primary" plain @click="applyPreset(89)">89分</van-button>
+          <van-button round size="small" type="primary" plain @click="applyPreset(80)">80分</van-button>
+        </div>
+      </van-sticky>
+
+      <section class="indicator-list">
+        <van-cell-group
+          v-for="(indicator, index) in detail.indicators"
+          :key="indicator.id"
+          inset
+          class="indicator-card"
+        >
+          <van-cell :title="`${index + 1}. ${indicator.title}`" />
+          <van-radio-group v-model="selections[indicator.id]">
+            <van-cell
+              v-for="option in indicator.options"
+              :key="option.option_id"
+              clickable
+              :title="option.label"
+              :label="`${option.score} 分`"
+              @click="selections[indicator.id] = option.option_id"
+            >
+              <template #right-icon>
+                <van-radio :name="option.option_id" />
+              </template>
+            </van-cell>
+          </van-radio-group>
+        </van-cell-group>
+      </section>
+
+      <van-submit-bar
+        :price="Math.round(selectedTotal * 100)"
+        button-text="确认提交"
+        suffix-label="分"
+        :loading="submitting"
+        @submit="confirmSubmit"
+      />
+    </template>
+
+    <van-empty v-else-if="!loading" description="未加载到评教详情" />
+  </main>
+</template>

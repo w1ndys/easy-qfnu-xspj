@@ -5,3 +5,6 @@ ddddocr
 beautifulsoup4
 colorlog
 lxml
+fastapi
+uvicorn
+flask
