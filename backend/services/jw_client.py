@@ -2,7 +2,24 @@ import base64
 import re
 
 import requests
-from bs4 import BeautifulSoup
+
+from core.evaluation_models import (
+    EvaluationDetail,
+    EvaluationPayloadError,
+    EvaluationSummary,
+    to_detail_dict,
+    to_summary_dict,
+)
+from core.evaluation_parser import (
+    extract_form_data,
+    extract_table_rows,
+    extract_total_pages,
+    parse_evaluation_detail,
+    summaries_from_rows,
+)
+from core.evaluation_payload import build_submit_payload
+from core.evaluation_scoring import build_preset as build_score_preset
+from core.evaluation_scoring import calculate_total, default_selections
 
 
 class JwClientError(Exception):
@@ -22,8 +39,8 @@ class JwClient:
             }
         )
         self.xspj_path: str | None = None
-        self.courses: list[dict] = []
-        self.detail_cache: dict[str, dict] = {}
+        self.courses: list[EvaluationSummary] = []
+        self.detail_cache: dict[str, EvaluationDetail] = {}
 
     def fetch_captcha(self) -> str:
         self.session.get(f"{self.base_url}/jsxsd/", timeout=10).raise_for_status()
@@ -74,9 +91,9 @@ class JwClient:
         url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{self.xspj_path}"
         response = self.session.post(url, timeout=10)
         response.raise_for_status()
-        rows = self._extract_table(response.text)
-        form_data = self._extract_form_data(response.text)
-        total_pages = self._extract_total_pages(response.text)
+        rows = extract_table_rows(response.text)
+        form_data = extract_form_data(response.text)
+        total_pages = extract_total_pages(response.text)
         for page_index in range(2, total_pages + 1):
             page_data = form_data.copy()
             page_data["pageIndex"] = str(page_index)
@@ -91,76 +108,41 @@ class JwClient:
                 timeout=10,
             )
             page_response.raise_for_status()
-            rows.extend(self._extract_table(page_response.text))
+            rows.extend(extract_table_rows(page_response.text))
 
-        self.courses = rows
+        self.courses = summaries_from_rows(rows)
         self.detail_cache.clear()
-        return [self._summary_from_row(index, row) for index, row in enumerate(rows)]
+        return [to_summary_dict(summary) for summary in self.courses]
 
     def get_evaluation_detail(self, course_id: str) -> dict:
         if course_id in self.detail_cache:
             return self._detail_response(course_id)
 
-        row = self._get_course_row(course_id)
-        href = row.get("操作", {}).get("href")
+        summary = self._get_course_summary(course_id)
+        href = summary.row.get("操作", {}).get("href")
         if not href:
             raise JwClientError("未找到课程打分页链接")
 
         response = self.session.get(f"{self.base_url}{href}", timeout=10)
         response.raise_for_status()
-        parsed = self._parse_detail(response.text)
-        parsed["row"] = row
-        parsed["href"] = href
-        self.detail_cache[course_id] = parsed
+        self.detail_cache[course_id] = parse_evaluation_detail(
+            response.text, summary, href=href
+        )
         return self._detail_response(course_id)
 
     def build_preset(self, course_id: str, target_score: int) -> dict:
-        detail = self.get_evaluation_detail(course_id)
-        totals: dict[int, dict[str, str]] = {0: {}}
-        for indicator in detail["indicators"]:
-            next_totals: dict[int, dict[str, str]] = {}
-            for total, selections in totals.items():
-                for option in indicator["options"]:
-                    score = int(round(option["score"] * 100))
-                    new_total = total + score
-                    if new_total not in next_totals:
-                        new_selections = selections.copy()
-                        new_selections[indicator["id"]] = option["option_id"]
-                        next_totals[new_total] = new_selections
-            totals = next_totals
-
-        target = target_score * 100
-        candidates = [score for score in totals if score <= target and score % 100 == 0]
-        if not candidates:
-            candidates = [score for score in totals if score % 100 == 0]
-        if not candidates:
-            candidates = list(totals)
-        best_total = min(candidates, key=lambda score: (abs(target - score), -score))
-        return {
-            "selections": totals[best_total],
-            "total_score": best_total / 100,
-        }
+        self.get_evaluation_detail(course_id)
+        detail = self.detail_cache[course_id]
+        selections, total_score = build_score_preset(detail, target_score)
+        return {"selections": selections, "total_score": total_score}
 
     def submit_evaluation(self, course_id: str, selections: dict[str, str]) -> str:
         self.get_evaluation_detail(course_id)
         detail = self.detail_cache[course_id]
-        payload = detail["static_params"].copy()
-        payload["issubmit"] = "1"
-        payload["pj06xh"] = detail["indicator_order"]
-
-        for indicator in detail["indicators"]:
-            indicator_id = indicator["id"]
-            selected_option = selections.get(indicator_id)
-            if not selected_option:
-                raise JwClientError(f"指标 {indicator['title']} 尚未选择")
-            option_ids = {option["option_id"] for option in indicator["options"]}
-            if selected_option not in option_ids:
-                raise JwClientError(f"指标 {indicator['title']} 的选项无效")
-            payload[f"pj0601id_{indicator_id}"] = selected_option
-            for option in indicator["options"]:
-                payload[f"pj0601fz_{indicator_id}_{option['option_id']}"] = self._score_text(
-                    option["score"]
-                )
+        try:
+            payload = build_submit_payload(detail, selections)
+        except EvaluationPayloadError as error:
+            raise JwClientError(str(error)) from error
 
         response = self.session.post(
             f"{self.base_url}/jsxsd/xspj/xspj_save.do", data=payload, timeout=10
@@ -182,148 +164,15 @@ class JwClient:
             raise JwClientError("未找到当前评教批次")
         return match.group(1)
 
-    def _extract_table(self, html: str) -> list[dict]:
-        soup = BeautifulSoup(html, "lxml")
-        table = soup.find("table", id="dataList")
-        if not table:
-            raise JwClientError("未找到评价列表表格")
-        headers = [th.get_text(strip=True) for th in table.find_all("th")]
-        rows = []
-        for row in table.find_all("tr")[1:]:
-            cells = row.find_all("td")
-            row_data = {}
-            for index, header in enumerate(headers):
-                if index >= len(cells):
-                    row_data[header] = None
-                    continue
-                cell = cells[index]
-                if header == "操作":
-                    link = cell.find("a")
-                    row_data[header] = (
-                        {"text": link.get_text(strip=True), "href": link.get("href")}
-                        if link
-                        else None
-                    )
-                else:
-                    row_data[header] = cell.get_text(strip=True)
-            rows.append(row_data)
-        return rows
-
-    def _extract_form_data(self, html: str) -> dict[str, str | list[str]]:
-        soup = BeautifulSoup(html, "lxml")
-        form_data: dict[str, str | list[str]] = {}
-        for field in soup.find_all(["input", "select"]):
-            name = field.get("name")
-            if not name:
-                continue
-            value = field.get("value", "")
-            if field.name == "select":
-                selected = field.find("option", selected=True) or field.find("option")
-                value = selected.get("value", "") if selected else ""
-            if name in form_data:
-                existing = form_data[name]
-                if not isinstance(existing, list):
-                    form_data[name] = [existing]
-                form_data[name].append(value)
-            else:
-                form_data[name] = value
-        return form_data
-
-    def _extract_total_pages(self, html: str) -> int:
-        for pattern in [r"共(\d+)页", r"第\s*\d+\s*/\s*(\d+)\s*页", r"页次：\d+/(\d+)"]:
-            match = re.search(pattern, html)
-            if match:
-                return int(match.group(1))
-        return 1
-
-    def _summary_from_row(self, index: int, row: dict) -> dict:
-        return {
-            "id": str(index),
-            "course_name": row.get("课程名称") or row.get("课程") or "未知课程",
-            "teacher_name": row.get("授课教师") or row.get("教师") or "未知教师",
-            "status": row.get("评价状态") or row.get("状态"),
-        }
-
-    def _get_course_row(self, course_id: str) -> dict:
+    def _get_course_summary(self, course_id: str) -> EvaluationSummary:
         try:
             index = int(course_id)
             return self.courses[index]
         except (ValueError, IndexError):
             raise JwClientError("课程不存在") from None
 
-    def _parse_detail(self, html: str) -> dict:
-        soup = BeautifulSoup(html, "html.parser")
-        form = soup.find("form", {"id": "Form1"})
-        if not form:
-            raise JwClientError("未找到评教表单")
-
-        static_params = {}
-        for input_tag in form.find_all("input", {"type": "hidden"}):
-            name = input_tag.get("name")
-            if name and name != "pj06xh":
-                static_params[name] = input_tag.get("value", "")
-
-        indicators = []
-        indicator_order = []
-        rows = form.select('tr:has(input[name="pj06xh"])')
-        for row in rows:
-            indicator_input = row.find("input", {"name": "pj06xh"})
-            if not indicator_input:
-                continue
-            indicator_id = indicator_input.get("value", "")
-            indicator_order.append(indicator_id)
-            title_cell = row.find("td")
-            title = title_cell.get_text(" ", strip=True) if title_cell else indicator_id
-            options_cell = row.find("td", {"name": "zbtd"}) or row
-            options = []
-            for radio in options_cell.find_all("input", {"type": "radio"}):
-                option_id = radio.get("value", "")
-                score_input = radio.find_next_sibling("input", {"type": "hidden"})
-                label_text = ""
-                if radio.next_sibling:
-                    label_text = str(radio.next_sibling).strip()
-                label_match = re.search(r"([^()]+)\(([^)]+)\)", label_text)
-                label = label_match.group(1).strip() if label_match else label_text or option_id
-                score = (
-                    float(score_input.get("value", "0"))
-                    if score_input and score_input.get("value")
-                    else 0.0
-                )
-                options.append({"option_id": option_id, "label": label, "score": score})
-            if options:
-                indicators.append({"id": indicator_id, "title": title, "options": options})
-
-        if not indicators:
-            raise JwClientError("未解析到评价指标")
-        return {
-            "static_params": static_params,
-            "indicator_order": indicator_order,
-            "indicators": indicators,
-        }
-
     def _detail_response(self, course_id: str) -> dict:
         detail = self.detail_cache[course_id]
-        summary = self._summary_from_row(int(course_id), detail["row"])
-        selections = {
-            indicator["id"]: indicator["options"][0]["option_id"]
-            for indicator in detail["indicators"]
-        }
-        return {
-            **summary,
-            "indicators": detail["indicators"],
-            "selections": selections,
-            "total_score": self.calculate_total(detail["indicators"], selections),
-        }
-
-    def calculate_total(self, indicators: list[dict], selections: dict[str, str]) -> float:
-        total = 0.0
-        for indicator in indicators:
-            selected = selections.get(indicator["id"])
-            for option in indicator["options"]:
-                if option["option_id"] == selected:
-                    total += option["score"]
-                    break
-        return round(total, 2)
-
-    def _score_text(self, score: float) -> str:
-        return f"{score:.2f}".rstrip("0").rstrip(".")
+        selections = default_selections(detail)
+        total_score = calculate_total(detail.indicators, selections)
+        return to_detail_dict(detail, selections, total_score)
