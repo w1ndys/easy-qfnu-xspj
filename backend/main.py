@@ -1,5 +1,9 @@
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from backend.schemas import (
     CaptchaResponse,
@@ -16,6 +20,10 @@ from backend.services.jw_client import JwClientError
 from backend.session_store import SessionStore
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
+
+
 app = FastAPI(title="QFNU Auto XSPJ Web API")
 app.add_middleware(
     CORSMiddleware,
@@ -25,6 +33,11 @@ app.add_middleware(
 )
 
 store = SessionStore()
+
+
+@app.get("/health")
+def health() -> dict[str, bool]:
+    return {"ok": True}
 
 
 def get_session(session_id: str, require_login: bool = False) -> dict:
@@ -116,3 +129,18 @@ def submit_evaluation(
         return MessageResponse(ok="保存成功" in message, message=message)
     except Exception as error:
         raise handle_client_error(error) from error
+
+
+if FRONTEND_DIST.exists():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=FRONTEND_DIST / "assets"),
+        name="frontend-assets",
+    )
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend(full_path: str) -> FileResponse:
+        target = FRONTEND_DIST / full_path
+        if target.is_file():
+            return FileResponse(target)
+        return FileResponse(FRONTEND_DIST / "index.html")
