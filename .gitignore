@@ -200,3 +200,8 @@ main.dist/
 frontend/node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
+
+# Deployment artifacts
+deploy-artifacts/
+*.tar
+*.tar.gz

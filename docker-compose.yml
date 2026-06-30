@@ -1,0 +1,30 @@
+services:
+  easy-qfnu-xspj:
+    image: easy-qfnu-xspj:latest
+    build:
+      context: .
+    container_name: easy-qfnu-xspj
+    restart: always
+    env_file: .env
+    networks:
+      - traefik-public
+      - easy-qfnu-xspj-net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.easyqfnuxspj.rule=Host(`${APP_DOMAIN}`)"
+      - "traefik.http.routers.easyqfnuxspj.entrypoints=websecure"
+      - "traefik.http.routers.easyqfnuxspj.tls.certresolver=leresolver"
+      - "traefik.http.services.easyqfnuxspj.loadbalancer.server.port=8000"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  traefik-public:
+    external: true
+  easy-qfnu-xspj-net:
+    driver: bridge
