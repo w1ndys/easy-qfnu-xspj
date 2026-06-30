@@ -30,5 +30,11 @@ tasks:
 
   deploy:
     desc: 打包镜像并部署到生产服务器
+    env:
+      HOST: '{{.HOST | default "n100"}}'
+      PORT: '{{.PORT | default "22"}}'
+      USER: '{{.USER | default "w1ndys"}}'
+      DIR: '{{.DIR | default "/opt/easy-qfnu-xspj"}}'
+      IMAGE_NAME: '{{.IMAGE_NAME | default "easy-qfnu-xspj:latest"}}'
     cmds:
       - bash scripts/deploy.sh
