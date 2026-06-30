@@ -8,3 +8,5 @@ lxml
 fastapi
 uvicorn
 flask
+pytest
+httpx
