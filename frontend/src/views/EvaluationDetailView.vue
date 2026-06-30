@@ -44,6 +44,15 @@ const selectedOptionSummaries = computed(() => {
   });
 });
 
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 async function loadDetail() {
   if (!sessionId.value) {
     router.replace("/login");
@@ -89,15 +98,15 @@ async function confirmSubmit() {
   const summaryHtml = selectedOptionSummaries.value
     .map(
       (item) =>
-        `<li><strong>${item.index}. ${item.title}</strong><span>${item.label}（${item.score} 分）</span></li>`,
+        `<li><strong>${item.index}. ${escapeHtml(item.title)}</strong><span>${escapeHtml(item.label)}（${item.score} 分）</span></li>`,
     )
     .join("");
   await showConfirmDialog({
     title: "确认提交",
     message: `
       <div class="submit-summary-dialog">
-        <p><strong>课程：</strong>${detail.value.course_name}</p>
-        <p><strong>教师：</strong>${detail.value.teacher_name}</p>
+        <p><strong>课程：</strong>${escapeHtml(detail.value.course_name)}</p>
+        <p><strong>教师：</strong>${escapeHtml(detail.value.teacher_name)}</p>
         <p><strong>总分：</strong>${selectedTotal.value.toFixed(2)}</p>
         <ol>${summaryHtml}</ol>
       </div>
