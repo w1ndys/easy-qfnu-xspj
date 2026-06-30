@@ -30,6 +30,20 @@ const selectedTotal = computed(() => {
   }, 0);
 });
 
+const selectedOptionSummaries = computed(() => {
+  if (!detail.value) return [];
+  return detail.value.indicators.map((indicator, index) => {
+    const selected = selections.value[indicator.id];
+    const option = indicator.options.find((item) => item.option_id === selected);
+    return {
+      index: index + 1,
+      title: indicator.title,
+      label: option?.label || "未选择",
+      score: option?.score ?? 0,
+    };
+  });
+});
+
 async function loadDetail() {
   if (!sessionId.value) {
     router.replace("/login");
@@ -72,9 +86,23 @@ async function applyPreset(targetScore: number) {
 
 async function confirmSubmit() {
   if (!detail.value) return;
+  const summaryHtml = selectedOptionSummaries.value
+    .map(
+      (item) =>
+        `<li><strong>${item.index}. ${item.title}</strong><span>${item.label}（${item.score} 分）</span></li>`,
+    )
+    .join("");
   await showConfirmDialog({
     title: "确认提交",
-    message: `即将提交 ${detail.value.course_name}，当前总分 ${selectedTotal.value.toFixed(2)}。`,
+    message: `
+      <div class="submit-summary-dialog">
+        <p><strong>课程：</strong>${detail.value.course_name}</p>
+        <p><strong>教师：</strong>${detail.value.teacher_name}</p>
+        <p><strong>总分：</strong>${selectedTotal.value.toFixed(2)}</p>
+        <ol>${summaryHtml}</ol>
+      </div>
+    `,
+    allowHtml: true,
   });
   const toast = showLoadingToast({ message: "提交中...", forbidClick: true, duration: 0 });
   try {
@@ -82,7 +110,7 @@ async function confirmSubmit() {
     const result = await submitEvaluation(sessionId.value, courseId.value, selections.value);
     if (result.ok) {
       showSuccessToast(result.message || "提交成功");
-      router.replace("/evaluations");
+      router.replace({ path: "/evaluations", query: { refreshedAt: String(Date.now()) } });
     } else {
       showFailToast(result.message || "提交结果异常");
     }
@@ -151,7 +179,7 @@ onMounted(loadDetail);
 
       <van-submit-bar
         :price="Math.round(selectedTotal * 100)"
-        button-text="确认提交"
+        button-text="查看并确认提交"
         suffix-label="分"
         :loading="submitting"
         @submit="confirmSubmit"

@@ -162,3 +162,29 @@ body {
 .detail-page {
   padding-bottom: 96px;
 }
+
+.submit-summary-dialog {
+  max-height: 56vh;
+  overflow-y: auto;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.submit-summary-dialog p {
+  margin: 0 0 8px;
+}
+
+.submit-summary-dialog ol {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.submit-summary-dialog li {
+  margin-bottom: 8px;
+}
+
+.submit-summary-dialog li span {
+  display: block;
+  color: #6f5a48;
+  font-size: 13px;
+}

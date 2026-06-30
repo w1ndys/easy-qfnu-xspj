@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import { onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { showFailToast, showLoadingToast } from "vant";
 import {
   clearSessionId,
@@ -11,6 +11,7 @@ import {
 } from "../services/api";
 
 const router = useRouter();
+const route = useRoute();
 const loading = ref(false);
 const courses = ref<EvaluationSummary[]>([]);
 
@@ -39,6 +40,15 @@ async function loadCourses() {
 }
 
 onMounted(loadCourses);
+
+watch(
+  () => route.query.refreshedAt,
+  () => {
+    if (route.name !== undefined || route.path === "/evaluations") {
+      loadCourses();
+    }
+  },
+);
 </script>
 
 <template>
