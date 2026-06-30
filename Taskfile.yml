@@ -1,0 +1,34 @@
+version: "3"
+
+silent: true
+
+tasks:
+  dev:
+    desc: 同时启动后端和前端开发服务
+    cmds:
+      - bash scripts/dev.sh
+
+  build:
+    desc: 运行后端测试并构建前端
+    cmds:
+      - bash scripts/build.sh
+
+  docker:build:
+    desc: 构建生产 Docker 镜像
+    cmds:
+      - bash scripts/docker-build.sh
+
+  up:
+    desc: 使用 docker compose 启动生产服务
+    cmds:
+      - bash scripts/docker-up.sh
+
+  down:
+    desc: 停止生产服务
+    cmds:
+      - bash scripts/docker-down.sh
+
+  deploy:
+    desc: 打包镜像并部署到生产服务器
+    cmds:
+      - bash scripts/deploy.sh
