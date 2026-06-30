@@ -4,8 +4,10 @@ import { useRoute, useRouter } from "vue-router";
 import { showConfirmDialog, showFailToast, showLoadingToast, showSuccessToast } from "vant";
 import {
   buildPreset,
+  clearSessionId,
   getEvaluationDetail,
   getSessionId,
+  isSessionExpiredError,
   submitEvaluation,
   type EvaluationDetail,
 } from "../services/api";
@@ -39,6 +41,12 @@ async function loadDetail() {
     detail.value = await getEvaluationDetail(sessionId.value, courseId.value);
     selections.value = { ...detail.value.selections };
   } catch (error) {
+    if (isSessionExpiredError(error)) {
+      clearSessionId();
+      showFailToast("会话已过期，请重新登录");
+      router.replace("/login");
+      return;
+    }
     showFailToast((error as Error).message);
   } finally {
     loading.value = false;
@@ -52,6 +60,12 @@ async function applyPreset(targetScore: number) {
     selections.value = preset.selections;
     showSuccessToast(`已选择 ${preset.total_score} 分组合`);
   } catch (error) {
+    if (isSessionExpiredError(error)) {
+      clearSessionId();
+      showFailToast("会话已过期，请重新登录");
+      router.replace("/login");
+      return;
+    }
     showFailToast((error as Error).message);
   }
 }
@@ -73,6 +87,12 @@ async function confirmSubmit() {
       showFailToast(result.message || "提交结果异常");
     }
   } catch (error) {
+    if (isSessionExpiredError(error)) {
+      clearSessionId();
+      showFailToast("会话已过期，请重新登录");
+      router.replace("/login");
+      return;
+    }
     showFailToast((error as Error).message);
   } finally {
     submitting.value = false;

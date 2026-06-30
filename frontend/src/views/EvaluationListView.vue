@@ -2,7 +2,13 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { showFailToast, showLoadingToast } from "vant";
-import { getSessionId, listEvaluations, type EvaluationSummary } from "../services/api";
+import {
+  clearSessionId,
+  getSessionId,
+  isSessionExpiredError,
+  listEvaluations,
+  type EvaluationSummary,
+} from "../services/api";
 
 const router = useRouter();
 const loading = ref(false);
@@ -19,8 +25,13 @@ async function loadCourses() {
     loading.value = true;
     courses.value = await listEvaluations(sessionId);
   } catch (error) {
+    if (isSessionExpiredError(error)) {
+      clearSessionId();
+      showFailToast("会话已过期，请重新登录");
+      router.replace("/login");
+      return;
+    }
     showFailToast((error as Error).message);
-    router.replace("/login");
   } finally {
     loading.value = false;
     toast.close();

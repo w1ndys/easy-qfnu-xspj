@@ -26,6 +26,16 @@ export interface EvaluationDetail {
   total_score: number;
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(url, {
     headers: { "Content-Type": "application/json", ...options.headers },
@@ -33,7 +43,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(data?.detail || "请求失败");
+    throw new ApiError(data?.detail || "请求失败", response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -44,6 +54,14 @@ export function getSessionId() {
 
 export function setSessionId(sessionId: string) {
   localStorage.setItem("qfnu_session_id", sessionId);
+}
+
+export function clearSessionId() {
+  localStorage.removeItem("qfnu_session_id");
+}
+
+export function isSessionExpiredError(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 404);
 }
 
 export async function createSession() {
