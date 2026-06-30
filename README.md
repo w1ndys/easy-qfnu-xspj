@@ -68,20 +68,58 @@ python main.py
 - 前端：Vue 3 + Vant，移动端优先，曲奇棕色主题
 - 验证码：后端获取验证码图片并返回给前端展示，由用户手动输入
 
-### 启动后端
+### 开发模式
+
+项目提供 Taskfile 统一开发命令：
 
 ```bash
-uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+task dev
 ```
 
-### 启动前端
+`task dev` 会先清理后端 `8000` 与前端 `5173` 的本地 LISTEN 进程，然后先启动后端，再启动前端。前端开发服务器会把 `/api` 请求代理到 `http://127.0.0.1:8000`。
+
+如果没有安装 go-task，也可以分别运行：
 
 ```bash
+uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 cd frontend
 npm run dev
 ```
 
-前端开发服务器会把 `/api` 请求代理到 `http://127.0.0.1:8000`。
+### Docker / Traefik 生产部署
+
+复制环境变量示例：
+
+```bash
+cp .env.example .env
+```
+
+默认域名为：
+
+```dotenv
+APP_DOMAIN=pj.easy-qfnu.top
+```
+
+生产部署遵循 Traefik 统一规范：Web 容器加入外部网络 `traefik-public` 和内部网络 `easy-qfnu-xspj-net`，不使用宿主机 `ports` 暴露端口。请先确保服务器已存在外部网络：
+
+```bash
+docker network create traefik-public
+```
+
+本地启动生产 compose：
+
+```bash
+task docker:build
+task up
+```
+
+远程部署：
+
+```bash
+task deploy HOST=1.2.3.4 PORT=22 USER=root DIR=/srv/app
+```
+
+默认部署参数：`HOST=n100 PORT=22 USER=w1ndys DIR=/opt/easy-qfnu-xspj`。
 
 ### Web 操作流程
 
