@@ -205,3 +205,4 @@ frontend/tsconfig.tsbuildinfo
 deploy-artifacts/
 *.tar
 *.tar.gz
+.claude/worktrees/

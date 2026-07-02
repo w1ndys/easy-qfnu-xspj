@@ -22,7 +22,8 @@ def test_extract_table_rows_preserves_operation_href():
     assert len(rows) == 2
     assert rows[0]["课程名称"] == "匿名课程 A"
     assert rows[0]["授课教师"] == "匿名教师 A"
-    assert rows[0]["评价状态"] == "未评"
+    assert rows[0]["已评"] == ""
+    assert rows[0]["是否提交"] == ""
     assert rows[0]["操作"] == {
         "text": "进入评价",
         "href": "/jsxsd/xspj/xspj_edit.do?key=a",
@@ -49,7 +50,7 @@ def test_summaries_from_rows_uses_stable_index_ids():
     assert summaries[0].teacher_name == "匿名教师 A"
     assert summaries[0].status == "未评"
     assert summaries[1].id == "1"
-    assert summaries[1].status == "已评"
+    assert summaries[1].status == "已提交"
 
 
 def test_parse_evaluation_detail_extracts_static_params_and_options():

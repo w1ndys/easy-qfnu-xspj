@@ -73,11 +73,20 @@ def summaries_from_rows(rows: list[dict]) -> list[EvaluationSummary]:
 
 
 def summary_from_row(index: int, row: dict) -> EvaluationSummary:
+    submitted = row.get("是否提交") or ""
+    evaluated = row.get("已评") or ""
+    if submitted == "是":
+        status = "已提交"
+    elif evaluated == "是":
+        status = "已评"
+    else:
+        status = "未评"
+
     return EvaluationSummary(
         id=str(index),
         course_name=row.get("课程名称") or row.get("课程") or "未知课程",
         teacher_name=row.get("授课教师") or row.get("教师") or "未知教师",
-        status=row.get("评价状态") or row.get("状态"),
+        status=status,
         row=row,
     )
 

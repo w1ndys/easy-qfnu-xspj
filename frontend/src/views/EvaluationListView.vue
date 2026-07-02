@@ -49,11 +49,18 @@ watch(
     }
   },
 );
+
+function tagType(status: string | null | undefined) {
+  if (!status || status === "未评") return "primary";
+  if (status === "已提交") return "success";
+  if (status === "已评") return "warning";
+  return "primary";
+}
 </script>
 
 <template>
   <main class="page">
-    <van-nav-bar title="待评课程" left-text="重新登录" left-arrow @click-left="router.replace('/login')" />
+    <van-nav-bar title="评教课程" left-text="重新登录" left-arrow @click-left="router.replace('/login')" />
 
     <van-notice-bar
       class="top-notice"
@@ -85,14 +92,16 @@ watch(
           :key="course.id"
           :title="course.course_name"
           :desc="`授课教师：${course.teacher_name}`"
-          :tag="course.status || '待处理'"
+          :tag="course.status || '未评'"
           @click="router.push(`/evaluations/${course.id}`)"
         >
           <template #footer>
-            <van-button size="small" type="primary" round>查看详情</van-button>
+            <van-button size="small" :type="tagType(course.status)" round>
+              {{ course.status === '已提交' || course.status === '已评' ? '查看' : '去评教' }}
+            </van-button>
           </template>
         </van-card>
-        <van-empty v-if="!loading && courses.length === 0" description="暂无待评课程" />
+        <van-empty v-if="!loading && courses.length === 0" description="暂无评教课程" />
       </div>
     </van-pull-refresh>
   </main>

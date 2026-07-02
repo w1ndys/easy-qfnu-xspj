@@ -89,7 +89,8 @@ class JwClient:
     def list_evaluations(self) -> list[dict]:
         self.xspj_path = self._get_xspj_path()
         url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{self.xspj_path}"
-        response = self.session.post(url, timeout=10)
+        # 浏览器使用 GET 访问列表首页（返回全部课程含已评），POST 只返回未评课程
+        response = self.session.get(url, timeout=10)
         response.raise_for_status()
         rows = extract_table_rows(response.text)
         form_data = extract_form_data(response.text)

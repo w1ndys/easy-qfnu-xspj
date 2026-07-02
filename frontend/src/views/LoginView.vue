@@ -2,7 +2,7 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { showFailToast, showLoadingToast, showSuccessToast } from "vant";
-import { createSession, ensureSession, fetchCaptcha, login } from "../services/api";
+import { clearSessionId, createSession, ensureSession, fetchCaptcha, isSessionExpiredError, login } from "../services/api";
 
 const router = useRouter();
 const sessionId = ref("");
@@ -15,11 +15,20 @@ const loading = ref(false);
 async function loadCaptcha(forceNewSession = false) {
   try {
     loading.value = true;
-    sessionId.value = forceNewSession ? await createSession() : await ensureSession();
+    if (forceNewSession) {
+      sessionId.value = await createSession();
+    } else {
+      sessionId.value = await ensureSession();
+    }
     const data = await fetchCaptcha(sessionId.value);
     captchaImage.value = data.image_base64;
     captcha.value = "";
   } catch (error) {
+    // 会话过期自动重建
+    if (isSessionExpiredError(error)) {
+      clearSessionId();
+      return loadCaptcha(true);
+    }
     showFailToast((error as Error).message);
   } finally {
     loading.value = false;

@@ -13,7 +13,8 @@ def test_cli_extract_table_to_json_uses_shared_parser_shape():
 
     assert data[0]["课程名称"] == "匿名课程 A"
     assert data[0]["操作"]["href"] == "/jsxsd/xspj/xspj_edit.do?key=a"
-    assert data[1]["评价状态"] == "已评"
+    assert data[1]["已评"] == "是"
+    assert data[1]["是否提交"] == "是"
 
 
 def test_cli_xspj_list_delegates_page_helpers_to_shared_parser(monkeypatch):

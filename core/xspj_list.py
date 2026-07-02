@@ -20,8 +20,8 @@ class XspjList(LoginManager):
         all_data = []
         page_index = 1
 
-        # 获取第一页数据
-        response = self.session.post(self.url)
+        # 获取第一页数据（GET 返回全部课程含已评，POST 只返回未评）
+        response = self.session.get(self.url)
         first_page_data = extract_table_to_json(response.text)
 
         if isinstance(first_page_data, str):

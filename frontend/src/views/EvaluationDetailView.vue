@@ -78,6 +78,21 @@ async function loadDetail() {
 }
 
 async function applyPreset(targetScore: number) {
+  // 100 分强提醒
+  if (targetScore === 100) {
+    try {
+      await showConfirmDialog({
+        title: "⚠️ 重要提醒",
+        message:
+          "注意：技术上能够实现满分提交，但因系统要求不能提交相同选项，不建议选择100分。确定要继续吗？",
+        confirmButtonText: "我已知晓，继续",
+        cancelButtonText: "取消",
+      });
+    } catch {
+      return; // 用户取消
+    }
+  }
+
   try {
     const preset = await buildPreset(sessionId.value, courseId.value, targetScore);
     selections.value = preset.selections;
