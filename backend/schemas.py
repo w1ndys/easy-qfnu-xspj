@@ -1,18 +1,27 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 
 
-class CreateSessionResponse(BaseModel):
-    session_id: str
+class CreateLoginSessionResponse(BaseModel):
+    login_id: str
+    image_base64: str
+
+
+class AuthLoginRequest(BaseModel):
+    login_id: str
+    account: str
+    password: str
+    captcha: str
+
+
+class AuthTokenResponse(BaseModel):
+    token: str
+    expires_at: datetime
 
 
 class CaptchaResponse(BaseModel):
     image_base64: str
-
-
-class LoginRequest(BaseModel):
-    account: str
-    password: str
-    captcha: str
 
 
 class MessageResponse(BaseModel):

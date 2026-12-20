@@ -21,7 +21,7 @@ def test_api_routes_still_return_api_errors_not_spa_html():
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/json")
-    assert response.json()["detail"] == "会话不存在或已过期"
+    assert response.json()["detail"] == "接口不存在"
 
 
 def test_frontend_dist_path_constant_points_to_expected_location():
