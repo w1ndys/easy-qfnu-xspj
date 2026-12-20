@@ -1,4 +1,5 @@
 import base64
+import logging
 import re
 import time
 from typing import NoReturn
@@ -22,6 +23,14 @@ from core.evaluation_parser import (
 from core.evaluation_payload import build_submit_payload
 from core.evaluation_scoring import build_preset as build_score_preset
 from core.evaluation_scoring import calculate_total, default_selections
+from backend.services.upstream_diagnostics import (
+    response_content_type,
+    safe_body_preview,
+    safe_location_path,
+    upstream_status_code,
+)
+
+logger = logging.getLogger(__name__)
 
 
 class JwClientError(Exception):
@@ -37,7 +46,7 @@ class JwUpstreamError(Exception):
 
 
 XSPJ_GET_MAX_ATTEMPTS = 3
-XSPJ_RETRY_DELAYS_SECONDS = (0.25, 0.5)
+XSPJ_RETRY_DELAYS_SECONDS = (0.8, 1.8)
 RETRYABLE_UPSTREAM_STATUS_CODES = frozenset({404, 408, 500, 502, 503, 504})
 
 
@@ -72,7 +81,18 @@ class JwClient:
         response = self.session.get(
             f"{self.base_url}/jsxsd/verifycode.servlet", timeout=10
         )
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.HTTPError:
+            logger.warning(
+                "jw_captcha_request_failed stage=captcha_fetch error_type=%s "
+                "upstream_status=%s content_type=%s body_preview=%s",
+                "HTTPError",
+                upstream_status_code(response),
+                response_content_type(response),
+                safe_body_preview(response),
+            )
+            raise
         encoded = base64.b64encode(response.content).decode("ascii")
         return f"data:image/jpeg;base64,{encoded}"
 
@@ -95,7 +115,18 @@ class JwClient:
             data=data,
             timeout=10,
         )
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except requests.HTTPError:
+            logger.warning(
+                "jw_login_request_failed stage=login_submit error_type=%s "
+                "upstream_status=%s content_type=%s body_preview=%s",
+                "HTTPError",
+                upstream_status_code(response),
+                response_content_type(response),
+                safe_body_preview(response),
+            )
+            raise
         if "验证码错误" in response.text:
             raise JwClientError("验证码错误，请刷新后重试")
         if "密码错误" in response.text:
@@ -106,6 +137,9 @@ class JwClient:
     def check_login_status(self) -> bool:
         status = self._probe_login_status()
         if status is None:
+            logger.warning(
+                "jw_upstream_final stage=login_status outcome=probe_unavailable"
+            )
             raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
         return status
 
@@ -190,6 +224,9 @@ class JwClient:
             if login_status is False:
                 raise JwSessionExpiredError("登录已过期，请重新登录")
             if login_status is None:
+                logger.warning(
+                    "jw_upstream_final stage=xspj_find outcome=probe_unavailable"
+                )
                 raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
             raise JwClientError("未找到当前评教批次")
         return match.group(1)
@@ -214,9 +251,21 @@ class JwClient:
                 return response
             except requests.RequestException as error:
                 last_error = error
+                retryable = _is_retryable_request_error(error)
+                logger.warning(
+                    "jw_upstream_attempt_failed stage=xspj_list "
+                    "attempt=%d max_attempts=%d error_type=%s "
+                    "upstream_status=%s retryable=%s body_preview=%s",
+                    attempt + 1,
+                    XSPJ_GET_MAX_ATTEMPTS,
+                    type(error).__name__,
+                    upstream_status_code(error),
+                    retryable,
+                    safe_body_preview(getattr(error, "response", None)),
+                )
                 if (
                     attempt + 1 < XSPJ_GET_MAX_ATTEMPTS
-                    and _is_retryable_request_error(error)
+                    and retryable
                 ):
                     time.sleep(XSPJ_RETRY_DELAYS_SECONDS[attempt])
                     continue
@@ -229,8 +278,22 @@ class JwClient:
     def _raise_list_unavailable(
         self, error: requests.RequestException
     ) -> NoReturn:
-        if self._probe_login_status() is False:
+        login_status = self._probe_login_status()
+        if login_status is False:
+            logger.warning(
+                "jw_upstream_final stage=xspj_list outcome=session_expired "
+                "error_type=%s upstream_status=%s",
+                type(error).__name__,
+                upstream_status_code(error),
+            )
             raise JwSessionExpiredError("登录已过期，请重新登录") from error
+        logger.warning(
+            "jw_upstream_final stage=xspj_list outcome=upstream_unavailable "
+            "error_type=%s upstream_status=%s login_status=%s",
+            type(error).__name__,
+            upstream_status_code(error),
+            login_status,
+        )
         raise JwUpstreamError("教务系统暂时不可用，请稍后重试") from error
 
     def _probe_login_status(self) -> bool | None:
@@ -240,7 +303,13 @@ class JwClient:
                 timeout=5,
                 allow_redirects=False,
             )
-        except requests.RequestException:
+        except requests.RequestException as error:
+            logger.warning(
+                "jw_login_probe_failed stage=login_status error_type=%s "
+                "upstream_status=%s",
+                type(error).__name__,
+                upstream_status_code(error),
+            )
             return None
 
         if response.status_code == 200:
@@ -249,8 +318,27 @@ class JwClient:
             location = response.headers.get("Location", "")
             if "login" in location.lower():
                 return False
+            logger.warning(
+                "jw_login_probe_unexpected stage=login_status "
+                "outcome=redirect_without_login upstream_status=%s "
+                "content_type=%s location_path=%s body_preview=%s",
+                response.status_code,
+                response_content_type(response),
+                safe_location_path(response),
+                safe_body_preview(response),
+            )
+            return None
         if response.status_code in {401, 403}:
             return False
+        logger.warning(
+            "jw_login_probe_unexpected stage=login_status "
+            "outcome=unexpected_status upstream_status=%s "
+            "content_type=%s location_path=%s body_preview=%s",
+            response.status_code,
+            response_content_type(response),
+            safe_location_path(response),
+            safe_body_preview(response),
+        )
         return None
 
     @staticmethod

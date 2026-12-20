@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -467,7 +468,7 @@ def test_jw_business_error_returns_400_and_keeps_token(monkeypatch):
     assert auth.get(token) is session
 
 
-def test_unknown_protected_error_is_generic_and_keeps_token(monkeypatch):
+def test_unknown_protected_error_is_generic_and_keeps_token(monkeypatch, caplog):
     now = [datetime(2026, 12, 20, tzinfo=timezone.utc)]
     client = FakeJwClient()
     _, auth = install_stores(monkeypatch, [client], now)
@@ -478,10 +479,14 @@ def test_unknown_protected_error_is_generic_and_keeps_token(monkeypatch):
     )
     http = TestClient(app)
 
-    response = http.get(
-        "/api/evaluations",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    with caplog.at_level(
+        logging.ERROR,
+        logger="backend.main",
+    ):
+        response = http.get(
+            "/api/evaluations",
+            headers={"Authorization": f"Bearer {token}"},
+        )
 
     assert response.status_code == 500
     assert response.json()["detail"] == "服务暂时不可用，请稍后重试"
@@ -489,3 +494,8 @@ def test_unknown_protected_error_is_generic_and_keeps_token(monkeypatch):
     assert "zhjw.qfnu.edu.cn" not in response.text
     assert "cookie=secret" not in response.text
     assert token not in response.text
+    assert "protected_operation_unexpected_failure" in caplog.text
+    assert "error_type=RuntimeError" in caplog.text
+    assert "zhjw.qfnu.edu.cn" not in caplog.text
+    assert "cookie=secret" not in caplog.text
+    assert "should-not-leak" not in caplog.text

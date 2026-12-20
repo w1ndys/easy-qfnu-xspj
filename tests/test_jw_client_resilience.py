@@ -1,4 +1,5 @@
 from collections import deque
+import logging
 from pathlib import Path
 
 import pytest
@@ -107,7 +108,7 @@ def test_list_retries_404_and_refetches_batch_path(monkeypatch):
     courses = client.list_evaluations()
 
     assert len(courses) == 2
-    assert sleeps == [0.25, 0.5]
+    assert sleeps == [0.8, 1.8]
     get_urls = [url for method, url, _ in session.calls if method == "GET"]
     assert get_urls == [
         f"{BASE_URL}/jsxsd/xspj/xspj_find.do",
@@ -134,7 +135,7 @@ def test_list_retries_timeout_then_succeeds(monkeypatch):
     courses = client.list_evaluations()
 
     assert len(courses) == 2
-    assert sleeps == [0.25]
+    assert sleeps == [0.8]
 
 
 def test_list_raises_session_expired_after_retries_when_login_check_fails(
@@ -161,6 +162,7 @@ def test_list_raises_session_expired_after_retries_when_login_check_fails(
 
 def test_list_raises_upstream_error_after_retries_when_login_check_succeeds(
     monkeypatch,
+    caplog,
 ):
     monkeypatch.setattr(jw_client_module.time, "sleep", lambda _: None)
     client = JwClient()
@@ -174,11 +176,111 @@ def test_list_raises_upstream_error_after_retries_when_login_check_succeeds(
         ],
     )
 
-    with pytest.raises(
-        JwUpstreamError,
-        match="教务系统暂时不可用，请稍后重试",
+    with caplog.at_level(
+        logging.WARNING,
+        logger="backend.services.jw_client",
     ):
-        client.list_evaluations()
+        with pytest.raises(
+            JwUpstreamError,
+            match="教务系统暂时不可用，请稍后重试",
+        ):
+            client.list_evaluations()
+
+    assert "stage=xspj_list" in caplog.text
+    assert "attempt=3 max_attempts=3" in caplog.text
+    assert "error_type=HTTPError" in caplog.text
+    assert "upstream_status=404" in caplog.text
+    assert "outcome=upstream_unavailable" in caplog.text
+    assert "zhjw.qfnu.edu.cn" not in caplog.text
+    assert "cookie" not in caplog.text.lower()
+
+
+def test_login_probe_failure_logs_safe_diagnostics(monkeypatch, caplog):
+    client = JwClient()
+    install_session(
+        client,
+        [
+            requests.Timeout(
+                "http://zhjw.qfnu.edu.cn cookie=secret token=should-not-leak"
+            )
+        ],
+    )
+
+    with caplog.at_level(
+        logging.WARNING,
+        logger="backend.services.jw_client",
+    ):
+        with pytest.raises(JwUpstreamError):
+            client.check_login_status()
+
+    assert "jw_login_probe_failed stage=login_status" in caplog.text
+    assert "error_type=Timeout" in caplog.text
+    assert "outcome=probe_unavailable" in caplog.text
+    assert "zhjw.qfnu.edu.cn" not in caplog.text
+    assert "cookie=secret" not in caplog.text
+    assert "token=should-not-leak" not in caplog.text
+
+
+def test_login_http_error_logs_sanitized_upstream_body(caplog):
+    client = JwClient()
+    install_session(
+        client,
+        [
+            make_response(
+                500,
+                "<html><body>系统维护 token=secret-token cookie=secret-cookie "
+                "13800138000 abcdefghijklmnopqrstuvwxyz123456</body></html>",
+            )
+        ],
+    )
+
+    with caplog.at_level(
+        logging.WARNING,
+        logger="backend.services.jw_client",
+    ):
+        with pytest.raises(requests.HTTPError):
+            client.login("a", "p", "0000")
+
+    assert "jw_login_request_failed stage=login_submit" in caplog.text
+    assert "upstream_status=500" in caplog.text
+    assert "body_preview=" in caplog.text
+    assert "系统维护" in caplog.text
+    assert "token=<redacted>" in caplog.text
+    assert "cookie=<redacted>" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert "secret-cookie" not in caplog.text
+    assert "13800138000" not in caplog.text
+    assert "abcdefghijklmnopqrstuvwxyz123456" not in caplog.text
+    assert "zhjw.qfnu.edu.cn" not in caplog.text
+
+
+def test_login_probe_unexpected_status_logs_sanitized_body(caplog):
+    client = JwClient()
+    install_session(
+        client,
+        [
+            make_response(
+                404,
+                "<html>身份页面异常 token=secret-token cookie=secret-cookie</html>",
+            )
+        ],
+    )
+
+    with caplog.at_level(
+        logging.WARNING,
+        logger="backend.services.jw_client",
+    ):
+        with pytest.raises(JwUpstreamError):
+            client.check_login_status()
+
+    assert "jw_login_probe_unexpected stage=login_status" in caplog.text
+    assert "outcome=unexpected_status" in caplog.text
+    assert "upstream_status=404" in caplog.text
+    assert "body_preview=" in caplog.text
+    assert "身份页面异常" in caplog.text
+    assert "secret-token" not in caplog.text
+    assert "secret-cookie" not in caplog.text
+    assert "zhjw.qfnu.edu.cn" not in caplog.text
 
 
 def test_submit_does_not_retry_upstream_write():

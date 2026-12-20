@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, TypeVar
@@ -26,6 +27,10 @@ from backend.services.jw_client import (
     JwSessionExpiredError,
     JwUpstreamError,
 )
+from backend.services.upstream_diagnostics import (
+    safe_body_preview,
+    upstream_status_code,
+)
 from backend.session_store import (
     AuthSessionStore,
     ClientSession,
@@ -37,6 +42,7 @@ from backend.session_store import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 
 app = FastAPI(title="QFNU Auto XSPJ Web API")
@@ -63,6 +69,13 @@ def handle_pending_login_error(error: Exception) -> HTTPException:
         return HTTPException(status_code=401, detail=str(error))
     if isinstance(error, JwUpstreamError):
         return HTTPException(status_code=503, detail=str(error))
+    logger.warning(
+        "pending_login_unexpected_failure error_type=%s upstream_status=%s "
+        "body_preview=%s",
+        type(error).__name__,
+        upstream_status_code(error),
+        safe_body_preview(getattr(error, "response", None)),
+    )
     return HTTPException(status_code=503, detail="教务系统暂时不可用，请稍后重试")
 
 
@@ -104,6 +117,13 @@ def handle_authenticated_session_error(token: str, error: Exception) -> HTTPExce
         )
     if isinstance(error, JwClientError):
         return HTTPException(status_code=400, detail=str(error))
+    logger.error(
+        "protected_operation_unexpected_failure error_type=%s upstream_status=%s "
+        "body_preview=%s",
+        type(error).__name__,
+        upstream_status_code(error),
+        safe_body_preview(getattr(error, "response", None)),
+    )
     return HTTPException(status_code=500, detail="服务暂时不可用，请稍后重试")
 
 
