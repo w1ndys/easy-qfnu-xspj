@@ -85,4 +85,22 @@ describe("request", () => {
       message: "网络连接失败，请检查网络后重试",
     });
   });
+
+  it("请求超过时限时中止并返回中文超时错误", async () => {
+    installFetchMock();
+    fetchMock.mockImplementation(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+
+    await expect(request("/api/slow", {}, 5)).rejects.toMatchObject({
+      name: "ApiError",
+      status: null,
+      message: "请求超时，请稍后重试",
+    });
+  });
 });

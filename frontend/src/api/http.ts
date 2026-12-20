@@ -1,5 +1,7 @@
 const DEFAULT_NETWORK_ERROR = "网络连接失败，请检查网络后重试";
 const INVALID_RESPONSE_ERROR = "服务响应格式异常，请稍后重试";
+const REQUEST_TIMEOUT_ERROR = "请求超时，请稍后重试";
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 export class ApiError extends Error {
   readonly status: number | null;
@@ -32,19 +34,34 @@ function buildHeaders(options: RequestInit): Headers {
   return headers;
 }
 
-export async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url, { ...options, headers: buildHeaders(options) });
-  } catch {
-    throw new ApiError(DEFAULT_NETWORK_ERROR, null);
-  }
+export async function request<T>(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
+  let response: Response;
   let text: string;
   try {
+    response = await fetch(url, {
+      ...options,
+      headers: buildHeaders(options),
+      signal: controller.signal,
+    });
     text = await response.text();
   } catch {
-    throw new ApiError(DEFAULT_NETWORK_ERROR, response.status);
+    if (timedOut) {
+      throw new ApiError(REQUEST_TIMEOUT_ERROR, null);
+    }
+    throw new ApiError(DEFAULT_NETWORK_ERROR, null);
+  } finally {
+    window.clearTimeout(timeoutId);
   }
 
   let payload: unknown = null;

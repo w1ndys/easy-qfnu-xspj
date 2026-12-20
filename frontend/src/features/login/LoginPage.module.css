@@ -95,11 +95,28 @@
   box-shadow: 0 0 0 1px var(--color-text);
 }
 
-.inputSurface :global(.adm-input) {
-  --color: var(--color-text);
-  --font-size: 16px;
-  --placeholder-color: #a1a1aa;
+.nativeInput {
   width: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.nativeInput::placeholder {
+  color: #a1a1aa;
+}
+
+.nativeInput:-webkit-autofill,
+.nativeInput:-webkit-autofill:hover,
+.nativeInput:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-text);
+  -webkit-box-shadow: 0 0 0 1000px var(--color-surface) inset;
+  caret-color: var(--color-text);
+  transition: background-color 9999s ease-out 0s;
 }
 
 .captchaRow {
@@ -160,6 +177,9 @@
 }
 
 .feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-height: 0;
 }
 

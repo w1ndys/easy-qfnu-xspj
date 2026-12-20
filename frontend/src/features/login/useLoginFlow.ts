@@ -201,6 +201,53 @@ export function useLoginFlow() {
       if (generation !== requestGeneration.current) {
         return false;
       }
+
+      if (isSessionExpiredError(error)) {
+        setSubmitErrorMessage("登录会话已过期，已重新创建，请重新输入验证码");
+        setCaptcha("");
+        setCaptchaImage("");
+        setErrorMessage("");
+        setStatus("preparing");
+        try {
+          const image = await recreateSessionAndFetchCaptcha();
+          if (generation !== requestGeneration.current) {
+            return false;
+          }
+          setCaptchaImage(image);
+          setStatus("ready");
+        } catch (refreshError) {
+          if (generation !== requestGeneration.current) {
+            return false;
+          }
+          setStatus("error");
+          setErrorMessage(describePreparationError(refreshError));
+        }
+        return false;
+      }
+
+      if (error instanceof ApiError && error.status === 400) {
+        setSubmitErrorMessage(error.message);
+        setCaptcha("");
+        setCaptchaImage("");
+        setErrorMessage("");
+        setStatus("preparing");
+        try {
+          const image = await fetchCaptchaForExistingSession(sessionId);
+          if (generation !== requestGeneration.current) {
+            return false;
+          }
+          setCaptchaImage(image);
+          setStatus("ready");
+        } catch (refreshError) {
+          if (generation !== requestGeneration.current) {
+            return false;
+          }
+          setStatus("error");
+          setErrorMessage(describePreparationError(refreshError));
+        }
+        return false;
+      }
+
       setSubmitErrorMessage(describeLoginError(error));
       return false;
     } finally {

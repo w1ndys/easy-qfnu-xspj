@@ -1,14 +1,14 @@
 import { useEffect, useRef, type FormEvent } from "react";
-import { Button, Input, SpinLoading, type InputRef } from "antd-mobile";
+import { Button, SpinLoading } from "antd-mobile";
 import { useNavigate } from "react-router-dom";
 import styles from "./LoginPage.module.css";
 import { useLoginFlow } from "./useLoginFlow";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const accountInputRef = useRef<InputRef>(null);
-  const passwordInputRef = useRef<InputRef>(null);
-  const captchaInputRef = useRef<InputRef>(null);
+  const accountInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
+  const captchaInputRef = useRef<HTMLInputElement>(null);
   const {
     account,
     password,
@@ -87,6 +87,7 @@ export function LoginPage() {
             onSubmit={(event) => {
               void handleSubmit(event);
             }}
+            aria-busy={submitting}
             noValidate
           >
             <div className={styles.field}>
@@ -94,12 +95,13 @@ export function LoginPage() {
                 教务账号
               </label>
               <div className={styles.inputSurface}>
-                <Input
+                <input
                   ref={accountInputRef}
+                  className={styles.nativeInput}
                   id="login-account"
                   name="account"
                   value={account}
-                  onChange={setAccount}
+                  onChange={(event) => setAccount(event.target.value)}
                   placeholder="请输入教务账号"
                   autoComplete="username"
                   enterKeyHint="next"
@@ -120,13 +122,14 @@ export function LoginPage() {
                 密码
               </label>
               <div className={styles.inputSurface}>
-                <Input
+                <input
                   ref={passwordInputRef}
+                  className={styles.nativeInput}
                   id="login-password"
                   name="password"
                   type="password"
                   value={password}
-                  onChange={setPassword}
+                  onChange={(event) => setPassword(event.target.value)}
                   placeholder="请输入教务密码"
                   autoComplete="current-password"
                   enterKeyHint="next"
@@ -153,12 +156,13 @@ export function LoginPage() {
               </div>
               <div className={styles.captchaRow}>
                 <div className={styles.inputSurface}>
-                  <Input
+                  <input
                     ref={captchaInputRef}
+                    className={styles.nativeInput}
                     id="login-captcha"
                     name="captcha"
                     value={captcha}
-                    onChange={setCaptcha}
+                    onChange={(event) => setCaptcha(event.target.value)}
                     placeholder="输入图中字符"
                     autoComplete="off"
                     autoCapitalize="off"
@@ -206,6 +210,17 @@ export function LoginPage() {
             </div>
 
             <div className={styles.feedback} aria-live="polite" aria-atomic="true">
+              {submitErrorMessage ? (
+                <div
+                  className={`${styles.errorBanner} ${styles.errorBannerNoAction}`}
+                  role="alert"
+                >
+                  <span className={styles.errorMark} aria-hidden="true">
+                    !
+                  </span>
+                  <p>{submitErrorMessage}</p>
+                </div>
+              ) : null}
               {status === "error" ? (
                 <div className={styles.errorBanner} role="alert">
                   <span className={styles.errorMark} aria-hidden="true">
@@ -222,21 +237,12 @@ export function LoginPage() {
                     重试加载
                   </button>
                 </div>
-              ) : submitErrorMessage ? (
-                <div
-                  className={`${styles.errorBanner} ${styles.errorBannerNoAction}`}
-                  role="alert"
-                >
-                  <span className={styles.errorMark} aria-hidden="true">
-                    !
-                  </span>
-                  <p>{submitErrorMessage}</p>
-                </div>
-              ) : (
+              ) : null}
+              {!submitErrorMessage && status !== "error" ? (
                 <span className={styles.srOnly} role="status">
                   {statusText}
                 </span>
-              )}
+              ) : null}
             </div>
 
             <Button
