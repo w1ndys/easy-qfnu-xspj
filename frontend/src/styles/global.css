@@ -1,0 +1,63 @@
+:root {
+  font-family:
+    "Avenir Next",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: var(--color-text);
+  background: var(--color-background);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --color-background: #f4f7fb;
+  --color-surface: #ffffff;
+  --color-text: #162033;
+  --color-muted: #68758a;
+  --color-primary: #2457d6;
+  --color-primary-soft: #eaf0ff;
+  --color-success: #0b8f67;
+  --color-danger: #c93434;
+  --color-border: #dce4f0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--color-background);
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-text);
+  --adm-color-primary: var(--color-primary);
+  --adm-color-success: var(--color-success);
+  --adm-color-danger: var(--color-danger);
+  --adm-color-text: var(--color-text);
+  --adm-color-text-secondary: var(--color-muted);
+  --adm-color-weak: var(--color-muted);
+  --adm-color-light: #96a2b5;
+  --adm-color-border: var(--color-border);
+  --adm-color-background: var(--color-surface);
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
