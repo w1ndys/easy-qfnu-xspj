@@ -19,6 +19,11 @@
   --color-success: #15803d;
   --color-danger: #dc2626;
   --color-border: #e4e4e7;
+  --touch-target-min: 44px;
+  --touch-target-primary: 48px;
+  --mobile-text-body: 16px;
+  --mobile-text-action: 15px;
+  --safe-bottom: max(12px, env(safe-area-inset-bottom));
 }
 
 * {
