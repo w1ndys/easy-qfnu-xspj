@@ -10,6 +10,7 @@ import {
   type EvaluationIndicator,
 } from "../../api/evaluations";
 import { SESSION_EXPIRED_NOTICE } from "../../app/routeState";
+import { EvaluationConfirmDialog } from "./EvaluationConfirmDialog";
 import styles from "./EvaluationDetailPage.module.css";
 
 const PRESET_SCORES = [
@@ -57,6 +58,48 @@ function calculateTotal(
   return roundScore(total);
 }
 
+interface SubmissionSummaryItem {
+  indicatorId: string;
+  indicatorTitle: string;
+  optionLabel: string;
+  score: number;
+}
+
+interface SubmissionSummary {
+  complete: boolean;
+  items: SubmissionSummaryItem[];
+}
+
+function buildSubmissionSummary(
+  indicators: EvaluationIndicator[],
+  selections: Record<string, string>,
+): SubmissionSummary {
+  let complete = true;
+  const items = indicators.map((indicator) => {
+    const selected = selections[indicator.id];
+    const option = indicator.options.find(
+      (candidate) => candidate.option_id === selected,
+    );
+    if (!option) {
+      complete = false;
+      return {
+        indicatorId: indicator.id,
+        indicatorTitle: indicator.title,
+        optionLabel: "未选择",
+        score: 0,
+      };
+    }
+    return {
+      indicatorId: indicator.id,
+      indicatorTitle: indicator.title,
+      optionLabel: option.label,
+      score: option.score,
+    };
+  });
+
+  return { complete, items };
+}
+
 export function EvaluationDetailPage() {
   const navigate = useNavigate();
   const { courseId } = useParams<{ courseId: string }>();
@@ -69,9 +112,13 @@ export function EvaluationDetailPage() {
   const [presetError, setPresetError] = useState("");
   const [presetResult, setPresetResult] = useState("");
   const [confirming100, setConfirming100] = useState(false);
+  const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+  const [submitValidationError, setSubmitValidationError] = useState("");
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
   const presetInteractionInFlight = useRef(false);
+  const backgroundLocked =
+    confirming100 || submitDialogOpen || presetTarget !== null;
 
   const loadDetail = useCallback(async () => {
     if (requestInFlight.current) {
@@ -100,6 +147,8 @@ export function EvaluationDetailPage() {
     setPresetError("");
     setPresetResult("");
     setConfirming100(false);
+    setSubmitDialogOpen(false);
+    setSubmitValidationError("");
 
     try {
       const data = await getEvaluationDetail(courseId);
@@ -143,7 +192,12 @@ export function EvaluationDetailPage() {
   }, [loadDetail]);
 
   function handleOptionChange(indicatorId: string, optionId: string) {
-    if (!detail || presetInteractionInFlight.current || confirming100) {
+    if (
+      !detail ||
+      presetInteractionInFlight.current ||
+      confirming100 ||
+      submitDialogOpen
+    ) {
       return;
     }
 
@@ -216,7 +270,8 @@ export function EvaluationDetailPage() {
       !detail ||
       !courseId ||
       presetInteractionInFlight.current ||
-      confirming100
+      confirming100 ||
+      submitDialogOpen
     ) {
       return;
     }
@@ -236,31 +291,44 @@ export function EvaluationDetailPage() {
     void applyPreset(100);
   }
 
-  useEffect(() => {
-    if (!confirming100) {
+  function handleOpenSubmit() {
+    if (
+      !detail ||
+      backgroundLocked ||
+      presetInteractionInFlight.current
+    ) {
       return;
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setConfirming100(false);
-      }
+    const summary = buildSubmissionSummary(detail.indicators, selections);
+    if (!summary.complete) {
+      setSubmitValidationError("请先完成全部评价指标");
+      return;
     }
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [confirming100]);
+    setSubmitValidationError("");
+    setSubmitDialogOpen(true);
+  }
+
+  const submissionSummary =
+    detail === null
+      ? null
+      : buildSubmissionSummary(detail.indicators, selections);
 
   return (
     <main className={styles.page} aria-busy={loading}>
       <div className={styles.shell}>
         <header className={styles.brandBar}>
           <span className={styles.brandName}>曲奇评教助手</span>
-          <Link className={styles.backLink} to="/evaluations">
-            返回课程列表
-          </Link>
+          {backgroundLocked ? (
+            <span className={styles.backDisabled} aria-disabled="true">
+              返回课程列表
+            </span>
+          ) : (
+            <Link className={styles.backLink} to="/evaluations">
+              返回课程列表
+            </Link>
+          )}
         </header>
 
         {loading ? (
@@ -315,7 +383,7 @@ export function EvaluationDetailPage() {
                     className={styles.presetButton}
                     type="button"
                     key={score}
-                    disabled={presetTarget !== null || confirming100}
+                    disabled={backgroundLocked}
                     onClick={() => {
                       handlePresetClick(score);
                     }}
@@ -366,7 +434,7 @@ export function EvaluationDetailPage() {
                           checked={
                             selections[indicator.id] === option.option_id
                           }
-                          disabled={presetTarget !== null || confirming100}
+                          disabled={backgroundLocked}
                           onChange={() => {
                             handleOptionChange(
                               indicator.id,
@@ -386,47 +454,78 @@ export function EvaluationDetailPage() {
                 </fieldset>
               ))}
             </div>
+
+            <section className={styles.submitSection} aria-label="提交评教">
+              {submitValidationError ? (
+                <p className={styles.submitValidationError} role="alert">
+                  {submitValidationError}
+                </p>
+              ) : null}
+              <button
+                className={styles.submitButton}
+                type="button"
+                disabled={backgroundLocked}
+                onClick={handleOpenSubmit}
+              >
+                提交评教
+              </button>
+            </section>
           </>
         ) : null}
       </div>
 
       {confirming100 ? (
-        <div className={styles.confirmBackdrop}>
-          <div
-            className={styles.confirmDialog}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="preset-100-confirm-title"
-            aria-describedby="preset-100-confirm-description"
-          >
-            <h2 className={styles.confirmTitle} id="preset-100-confirm-title">
-              应用 100 分预设？
-            </h2>
-            <p
-              className={styles.confirmDescription}
-              id="preset-100-confirm-description"
-            >
-              满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？
-            </p>
-            <div className={styles.confirmActions}>
-              <button
-                className={styles.confirmButton}
-                type="button"
-                autoFocus
-                onClick={cancel100Preset}
-              >
-                取消
-              </button>
-              <button
-                className={`${styles.confirmButton} ${styles.confirmButtonPrimary}`}
-                type="button"
-                onClick={confirm100Preset}
-              >
-                继续
-              </button>
-            </div>
+        <EvaluationConfirmDialog
+          title="应用 100 分预设？"
+          description="满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？"
+          cancelLabel="取消"
+          confirmLabel="继续"
+          onCancel={cancel100Preset}
+          onConfirm={confirm100Preset}
+        />
+      ) : null}
+
+      {submitDialogOpen && detail && submissionSummary ? (
+        <EvaluationConfirmDialog
+          title="确认提交"
+          cancelLabel="取消"
+          confirmLabel="确认提交"
+          confirmDisabled
+          onCancel={() => {
+            setSubmitDialogOpen(false);
+          }}
+          onConfirm={() => undefined}
+        >
+          <div className={styles.submissionSummary}>
+            <dl className={styles.summaryMeta}>
+              <div>
+                <dt>课程</dt>
+                <dd>{detail.course_name}</dd>
+              </div>
+              <div>
+                <dt>教师</dt>
+                <dd>{detail.teacher_name}</dd>
+              </div>
+              <div>
+                <dt>总分</dt>
+                <dd>{formatScore(totalScore)} 分</dd>
+              </div>
+            </dl>
+            <ol className={styles.summaryList} aria-label="提交评价摘要">
+              {submissionSummary.items.map((item, index) => (
+                <li className={styles.summaryItem} key={item.indicatorId}>
+                  <div className={styles.summaryIndicator}>
+                    {index + 1}. {item.indicatorTitle}
+                  </div>
+                  <div className={styles.summarySelection}>
+                    <span>{item.optionLabel}</span>
+                    <span>{formatScore(item.score)} 分</span>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </div>
-        </div>
+        </EvaluationConfirmDialog>
       ) : null}
     </main>
   );

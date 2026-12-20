@@ -294,7 +294,6 @@ describe("EvaluationDetailPage", () => {
         screen.getByRole("button", { name: `${target} 分` }),
       ).toBeInTheDocument();
     }
-
     expect(screen.queryByRole("button", { name: "30 分" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "20 分" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "10 分" })).not.toBeInTheDocument();
@@ -538,6 +537,86 @@ describe("EvaluationDetailPage", () => {
     });
 
     expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("打开完整提交摘要，取消和 Escape 均不发请求且保持当前状态", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    expect(within(dialog).getByText("课程 A")).toBeInTheDocument();
+    expect(within(dialog).getByText("教师 A")).toBeInTheDocument();
+    expect(within(dialog).getByText("18 分")).toBeInTheDocument();
+
+    const summaryList = within(dialog).getByRole("list", {
+      name: "提交评价摘要",
+    });
+    const summaryItems = within(summaryList).getAllByRole("listitem");
+    expect(summaryItems).toHaveLength(2);
+    expect(summaryItems[0]).toHaveTextContent("1. 师德师风");
+    expect(summaryItems[0]).toHaveTextContent("良");
+    expect(summaryItems[0]).toHaveTextContent("8 分");
+    expect(summaryItems[1]).toHaveTextContent("2. 教学准备");
+    expect(summaryItems[1]).toHaveTextContent("优");
+    expect(summaryItems[1]).toHaveTextContent("10 分");
+
+    expect(within(dialog).getByRole("button", { name: "确认提交" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "提交评教" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "返回课程列表" })).not.toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("radio")
+        .every((radio) => (radio as HTMLInputElement).disabled),
+    ).toBe(true);
+    expect(
+      screen
+        .getAllByRole("button", { name: /\d+ 分/ })
+        .every((button) => (button as HTMLButtonElement).disabled),
+    ).toBe(true);
+
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "提交评教" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "返回课程列表" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+    expect(within(screen.getAllByRole("group")[0]).getAllByRole("radio")[1]).toBeChecked();
+    expect(localStorage.length).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    await screen.findByRole("dialog", { name: "确认提交" });
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+  });
+
+  it("存在未选择指标时阻止打开提交摘要", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.getEvaluationDetail.mockResolvedValue({
+      ...DETAIL,
+      selections: { i1: "i1-a", i2: "invalid" },
+      total_score: 10,
+    });
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "请先完成全部评价指标",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*10\s*分/);
   });
 
   it("无效或缺失选择显示为未选，并只累计有效选择", async () => {

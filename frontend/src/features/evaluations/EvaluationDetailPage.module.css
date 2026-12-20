@@ -47,6 +47,16 @@
   border-radius: 6px;
 }
 
+.backDisabled {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 0;
+  color: #a1a1aa;
+  font-size: 13px;
+}
+
 .detailHeader {
   margin-bottom: 22px;
 }
@@ -236,6 +246,123 @@
   font-variant-numeric: tabular-nums;
 }
 
+.submitSection {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.submitValidationError {
+  margin: 0 0 10px;
+  color: var(--color-danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.submitButton {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-primary);
+  border-radius: 10px;
+  background: var(--color-primary);
+  color: var(--color-surface);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submitButton:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.submitButton:disabled {
+  border-color: #a1a1aa;
+  background: #a1a1aa;
+  cursor: not-allowed;
+}
+
+.submissionSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.summaryMeta {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.summaryMeta > div {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.summaryMeta dt {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.summaryMeta dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.summaryList {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.summaryItem {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.summaryItem:last-child {
+  border-bottom: 0;
+}
+
+.summaryIndicator {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.summarySelection {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.summarySelection span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.summarySelection span:last-child {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .stateBox {
   display: flex;
   flex-direction: column;
@@ -275,70 +402,6 @@
 .retryButton:focus-visible {
   outline: 2px solid var(--color-text);
   outline-offset: 2px;
-}
-
-.confirmBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgb(24 24 27 / 36%);
-}
-
-.confirmDialog {
-  width: 100%;
-  max-width: 320px;
-  padding: 20px;
-  border-radius: 12px;
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.confirmTitle {
-  margin: 0 0 10px;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.4;
-}
-
-.confirmDescription {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.confirmActions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.confirmButton {
-  min-height: 42px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.confirmButton:focus-visible {
-  outline: 2px solid var(--color-text);
-  outline-offset: 2px;
-}
-
-.confirmButtonPrimary {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: var(--color-surface);
 }
 
 @media (min-width: 640px) {
