@@ -3,9 +3,11 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import {
   MemoryRouter,
   Route,
@@ -15,8 +17,45 @@ import {
 } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EvaluationSummary } from "../../api/evaluations";
+import { isDemoMode, setDemoMode } from "../../api/authToken";
 import { ApiError } from "../../api/http";
 import { EvaluationListPage } from "./EvaluationListPage";
+
+const pullMocks = vi.hoisted(() => ({
+  onRefresh: null as null | (() => Promise<void>),
+  disabled: false,
+  renderText: null as
+    | null
+    | ((
+        status: "pulling" | "canRelease" | "refreshing" | "complete",
+      ) => string),
+}));
+
+vi.mock("antd-mobile", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("antd-mobile")>();
+  return {
+    ...actual,
+    PullToRefresh: (props: {
+      children?: ReactNode;
+      onRefresh?: () => Promise<unknown>;
+      disabled?: boolean;
+      renderText?: (
+        status: "pulling" | "canRelease" | "refreshing" | "complete",
+      ) => ReactNode;
+    }) => {
+      pullMocks.onRefresh = props.onRefresh
+        ? async () => {
+            await props.onRefresh?.();
+          }
+        : null;
+      pullMocks.disabled = Boolean(props.disabled);
+      pullMocks.renderText = props.renderText
+        ? (status) => String(props.renderText?.(status) ?? "")
+        : null;
+      return props.children;
+    },
+  };
+});
 
 const evaluationMocks = vi.hoisted(() => ({
   listEvaluations: vi.fn<() => Promise<EvaluationSummary[]>>(),
@@ -175,6 +214,48 @@ describe("EvaluationListPage", () => {
     expect(screen.getByRole("button", { name: "刷新课程列表" })).toBeEnabled();
   });
 
+  it("移动端顶部只保留品牌、退出、评教课程标题和显式刷新", async () => {
+    const user = userEvent.setup();
+    loginWithToken();
+    evaluationMocks.listEvaluations.mockResolvedValue([]);
+
+    renderEvaluationList();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "评教课程" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("曲奇评教助手")).toBeInTheDocument();
+    expect(screen.queryByText("课程列表")).not.toBeInTheDocument();
+    expect(screen.queryByText("返回课程列表")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "退出登录" }),
+    ).toBeInTheDocument();
+    const refreshButton = screen.getByRole("button", { name: "刷新课程列表" });
+    expect(refreshButton).toBeInTheDocument();
+
+    await user.tab();
+    expect(screen.getByRole("button", { name: "退出登录" })).toHaveFocus();
+    await user.tab();
+    expect(refreshButton).toHaveFocus();
+  });
+
+  it("仅当前标签页为演示会话时显示演示模式标识", async () => {
+    loginWithToken();
+    evaluationMocks.listEvaluations.mockResolvedValue([]);
+
+    const realView = renderEvaluationList();
+    await screen.findByText("暂无评教课程");
+    expect(screen.queryByText("演示模式")).not.toBeInTheDocument();
+    realView.unmount();
+
+    sessionStorage.clear();
+    loginWithToken();
+    setDemoMode(true);
+    renderEvaluationList();
+    await screen.findByText("暂无评教课程");
+    expect(screen.getByText("演示模式")).toBeInTheDocument();
+  });
+
   it("请求完成前显示加载状态并禁用刷新", async () => {
     loginWithToken();
     let resolveCourses: (courses: EvaluationSummary[]) => void = () => undefined;
@@ -219,6 +300,177 @@ describe("EvaluationListPage", () => {
     expect(await screen.findByText("暂无评教课程")).toBeInTheDocument();
     expect(screen.queryByText("旧课程")).not.toBeInTheDocument();
     expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(2);
+  });
+
+  it("下拉刷新成功后整体替换课程", async () => {
+    loginWithToken();
+    evaluationMocks.listEvaluations
+      .mockResolvedValueOnce([
+        {
+          id: "0",
+          course_name: "旧课程",
+          teacher_name: "旧教师",
+          status: "未评",
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "1",
+          course_name: "下拉刷新后的课程",
+          teacher_name: "新教师",
+          status: "已提交",
+        },
+      ]);
+
+    renderEvaluationList();
+    await screen.findByText("旧课程");
+    expect(pullMocks.onRefresh).not.toBeNull();
+    expect(pullMocks.disabled).toBe(false);
+
+    await act(async () => {
+      await pullMocks.onRefresh?.();
+    });
+
+    expect(
+      await screen.findByText("下拉刷新后的课程"),
+    ).toBeInTheDocument();
+    expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(2);
+    expect(pullMocks.renderText?.("complete")).toBe("刷新完成");
+  });
+
+  it("下拉刷新失败保留旧列表并显示页面错误与失败文案", async () => {
+    loginWithToken();
+    evaluationMocks.listEvaluations
+      .mockResolvedValueOnce([
+        {
+          id: "0",
+          course_name: "已有课程",
+          teacher_name: "已有教师",
+          status: "未评",
+        },
+      ])
+      .mockRejectedValueOnce(
+        new ApiError("教务系统暂时不可用，请稍后重试", 503),
+      );
+
+    renderEvaluationList();
+    await screen.findByText("已有课程");
+    await act(async () => {
+      await pullMocks.onRefresh?.();
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "教务系统暂时不可用，请稍后重试",
+    );
+    expect(screen.getByText("已有课程")).toBeInTheDocument();
+    expect(pullMocks.renderText?.("complete")).toBe(
+      "刷新失败，请查看页面提示",
+    );
+    expect(pullMocks.disabled).toBe(false);
+  });
+
+  it("下拉刷新进行中禁用显式刷新，并阻止重复下拉产生第二个请求", async () => {
+    loginWithToken();
+    let resolveRefresh: (courses: EvaluationSummary[]) => void = () =>
+      undefined;
+    evaluationMocks.listEvaluations
+      .mockResolvedValueOnce([
+        {
+          id: "0",
+          course_name: "已有课程",
+          teacher_name: "已有教师",
+          status: "未评",
+        },
+      ])
+      .mockReturnValueOnce(
+        new Promise<EvaluationSummary[]>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+      );
+
+    renderEvaluationList();
+    await screen.findByText("已有课程");
+    let firstRefresh: Promise<void> = Promise.resolve();
+    act(() => {
+      firstRefresh = pullMocks.onRefresh?.() ?? Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(2);
+    });
+    expect(pullMocks.disabled).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "正在刷新课程列表" }),
+    ).toBeDisabled();
+
+    await act(async () => {
+      await pullMocks.onRefresh?.();
+    });
+    expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resolveRefresh([
+        {
+          id: "1",
+          course_name: "刷新后的课程",
+          teacher_name: "刷新后的教师",
+          status: "已评",
+        },
+      ]);
+      await firstRefresh;
+    });
+    expect(await screen.findByText("刷新后的课程")).toBeInTheDocument();
+  });
+
+  it("下拉刷新返回空数组时进入空状态", async () => {
+    loginWithToken();
+    evaluationMocks.listEvaluations
+      .mockResolvedValueOnce([
+        {
+          id: "0",
+          course_name: "已有课程",
+          teacher_name: "已有教师",
+          status: "未评",
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    renderEvaluationList();
+    await screen.findByText("已有课程");
+    await act(async () => {
+      await pullMocks.onRefresh?.();
+    });
+
+    expect(await screen.findByText("暂无评教课程")).toBeInTheDocument();
+    expect(screen.queryByText("已有课程")).not.toBeInTheDocument();
+  });
+
+  it("下拉刷新返回 401 时清理认证并回登录页显示过期提示", async () => {
+    loginWithToken();
+    setDemoMode(true);
+    evaluationMocks.listEvaluations
+      .mockResolvedValueOnce([
+        {
+          id: "0",
+          course_name: "已有课程",
+          teacher_name: "已有教师",
+          status: "未评",
+        },
+      ])
+      .mockRejectedValueOnce(new ApiError("登录已过期，请重新登录", 401));
+
+    renderEvaluationList();
+    await screen.findByText("已有课程");
+    await act(async () => {
+      await pullMocks.onRefresh?.();
+    });
+
+    expect(await screen.findByText("登录页")).toBeInTheDocument();
+    expect(screen.getByTestId("login-notice")).toHaveTextContent(
+      "session-expired",
+    );
+    expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+    expect(isDemoMode()).toBe(false);
   });
 
   it("初始失败显示错误和重试，重试后恢复课程", async () => {
@@ -336,6 +588,7 @@ describe("EvaluationListPage", () => {
 
   it("初始请求返回 401 时清除 token 并跳转登录页显示过期提示", async () => {
     loginWithToken();
+    setDemoMode(true);
     evaluationMocks.listEvaluations.mockRejectedValue(
       new ApiError("登录已过期，请重新登录", 401),
     );
@@ -348,6 +601,7 @@ describe("EvaluationListPage", () => {
       "session-expired",
     );
     expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+    expect(isDemoMode()).toBe(false);
     expect(localStorage.length).toBe(0);
   });
 
@@ -393,6 +647,7 @@ describe("EvaluationListPage", () => {
   it("点击退出登录会注销并清除 token，然后返回登录页", async () => {
     const user = userEvent.setup();
     loginWithToken();
+    setDemoMode(true);
     evaluationMocks.listEvaluations.mockResolvedValue([]);
 
     renderEvaluationList();
@@ -403,6 +658,7 @@ describe("EvaluationListPage", () => {
     expect(await screen.findByText("登录页")).toBeInTheDocument();
     expect(screen.getByTestId("login-notice")).toHaveTextContent("");
     expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+    expect(isDemoMode()).toBe(false);
   });
 
   it("退出请求失败时仍清除 token 并返回登录页", async () => {

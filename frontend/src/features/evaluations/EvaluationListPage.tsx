@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SpinLoading } from "antd-mobile";
+import { PullToRefresh, SpinLoading } from "antd-mobile";
 import { Link, useNavigate } from "react-router-dom";
 import { isAuthExpiredError, logout } from "../../api/auth";
-import { clearAuthToken, getAuthToken } from "../../api/authToken";
+import {
+  clearAuthToken,
+  getAuthToken,
+  isDemoMode,
+} from "../../api/authToken";
 import {
   listEvaluations,
   type EvaluationSummary,
@@ -26,6 +30,7 @@ export function EvaluationListPage() {
   const [loggingOut, setLoggingOut] = useState(false);
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
+  const pullRefreshResult = useRef<"success" | "failure">("success");
 
   useEffect(() => {
     return () => {
@@ -34,14 +39,14 @@ export function EvaluationListPage() {
     };
   }, []);
 
-  const loadCourses = useCallback(async () => {
+  const loadCourses = useCallback(async (): Promise<boolean> => {
     if (requestInFlight.current) {
-      return;
+      return false;
     }
 
     if (getAuthToken() === "") {
       navigate("/login", { replace: true });
-      return;
+      return false;
     }
 
     requestInFlight.current = true;
@@ -52,13 +57,14 @@ export function EvaluationListPage() {
     try {
       const data = await listEvaluations();
       if (generation !== requestGeneration.current) {
-        return;
+        return false;
       }
       setCourses(data);
       setHasLoaded(true);
+      return true;
     } catch (error) {
       if (generation !== requestGeneration.current) {
-        return;
+        return false;
       }
       if (isAuthExpiredError(error)) {
         clearAuthToken();
@@ -66,11 +72,12 @@ export function EvaluationListPage() {
           replace: true,
           state: { notice: SESSION_EXPIRED_NOTICE },
         });
-        return;
+        return false;
       }
       setErrorMessage(
         error instanceof Error ? error.message : "加载课程列表失败，请稍后重试",
       );
+      return false;
     } finally {
       if (generation === requestGeneration.current) {
         requestInFlight.current = false;
@@ -96,6 +103,31 @@ export function EvaluationListPage() {
     }
   }
 
+  async function handlePullRefresh() {
+    if (requestInFlight.current) {
+      return;
+    }
+    const succeeded = await loadCourses();
+    pullRefreshResult.current = succeeded ? "success" : "failure";
+  }
+
+  function renderPullRefreshText(
+    status: "pulling" | "canRelease" | "refreshing" | "complete",
+  ): string {
+    if (status === "pulling") {
+      return "下拉刷新课程";
+    }
+    if (status === "canRelease") {
+      return "释放立即刷新";
+    }
+    if (status === "refreshing") {
+      return "正在刷新课程...";
+    }
+    return pullRefreshResult.current === "success"
+      ? "刷新完成"
+      : "刷新失败，请查看页面提示";
+  }
+
   useEffect(() => {
     void loadCourses();
   }, [loadCourses]);
@@ -113,9 +145,20 @@ export function EvaluationListPage() {
 
   return (
     <main className={styles.page} aria-busy={loading}>
-      <div className={styles.shell}>
+      <PullToRefresh
+        onRefresh={handlePullRefresh}
+        disabled={loading || loggingOut}
+        completeDelay={400}
+        renderText={renderPullRefreshText}
+      >
+        <div className={styles.shell}>
         <header className={styles.brandBar}>
-          <span className={styles.brandName}>曲奇评教助手</span>
+          <div className={styles.brandIdentity}>
+            <span className={styles.brandName}>曲奇评教助手</span>
+            {isDemoMode() ? (
+              <span className={styles.demoMode}>演示模式</span>
+            ) : null}
+          </div>
           <button
             className={styles.logoutButton}
             type="button"
@@ -130,10 +173,7 @@ export function EvaluationListPage() {
         </header>
 
         <div className={styles.titleRow}>
-          <div>
-            <p className={styles.kicker}>课程列表</p>
-            <h1 className={styles.pageTitle}>评教课程</h1>
-          </div>
+          <h1 className={styles.pageTitle}>评教课程</h1>
           <button
             className={styles.refreshButton}
             type="button"
@@ -222,7 +262,8 @@ export function EvaluationListPage() {
             <p>暂无评教课程</p>
           </div>
         ) : null}
-      </div>
+        </div>
+      </PullToRefresh>
     </main>
   );
 }

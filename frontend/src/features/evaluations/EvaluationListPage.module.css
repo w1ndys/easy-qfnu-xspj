@@ -11,7 +11,7 @@
   min-height: 100vh;
   min-height: 100svh;
   margin: 0 auto;
-  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  padding: max(24px, env(safe-area-inset-top)) 24px max(20px, var(--safe-bottom));
 }
 
 .brandBar {
@@ -19,7 +19,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: clamp(36px, 8vh, 56px);
+  margin-bottom: 24px;
 }
 
 .brandName {
@@ -28,17 +28,41 @@
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.brandIdentity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.demoMode {
+  flex: none;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .logoutButton {
   flex: none;
-  min-height: 36px;
-  padding: 6px 0;
+  min-height: var(--touch-target-min);
+  padding: 8px 0 8px 12px;
   border: 0;
   background: transparent;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.logoutButton:active {
+  color: var(--color-text);
 }
 
 .logoutButton:focus-visible {
@@ -54,37 +78,35 @@
 
 .titleRow {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 16px;
 }
 
-.kicker {
-  margin: 0 0 4px;
-  color: var(--color-muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
 .pageTitle {
   margin: 0;
   color: var(--color-text);
-  font-size: 24px;
+  font-size: 26px;
   line-height: 1.3;
   letter-spacing: -0.02em;
 }
 
 .refreshButton {
   flex: none;
-  min-height: 36px;
-  padding: 6px 0 6px 12px;
+  min-height: var(--touch-target-min);
+  padding: 8px 0 8px 12px;
   border: 0;
   background: transparent;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: var(--mobile-text-action);
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.refreshButton:active {
+  color: var(--color-muted);
 }
 
 .refreshButton:focus-visible {
@@ -135,22 +157,27 @@
 
 .inlineError p {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
 .retryButton {
   flex: none;
-  min-height: 36px;
-  padding: 6px 8px;
+  min-height: var(--touch-target-min);
+  padding: 8px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.retryButton:active {
+  background: var(--color-primary-soft);
 }
 
 .retryButton:focus-visible {
@@ -175,10 +202,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 14px;
-  align-items: start;
+  align-items: center;
+  min-height: 64px;
   padding: 16px;
   color: inherit;
   text-decoration: none;
+  touch-action: manipulation;
 }
 
 .courseLink:active {
@@ -197,7 +226,7 @@
 .courseName {
   margin: 0;
   color: var(--color-text);
-  font-size: 16px;
+  font-size: var(--mobile-text-body);
   font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -206,7 +235,7 @@
 .teacherName {
   margin: 6px 0 0;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -214,13 +243,13 @@
 .statusTag {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
-  padding: 3px 9px;
+  min-height: 26px;
+  padding: 4px 9px;
   border: 1px solid #d4d4d8;
   border-radius: 999px;
   background: #fafafa;
   color: #52525b;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
@@ -238,7 +267,7 @@
 
 .stateBox p {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
 }
 
