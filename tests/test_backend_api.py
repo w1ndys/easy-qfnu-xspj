@@ -1,7 +1,11 @@
 from fastapi.testclient import TestClient
 
 from backend.main import app
-from backend.services.jw_client import JwClientError
+from backend.services.jw_client import (
+    JwClientError,
+    JwSessionExpiredError,
+    JwUpstreamError,
+)
 
 
 class FakeClient:
@@ -146,3 +150,45 @@ def test_preset_and_submit_routes_return_expected_schema(monkeypatch):
     assert preset.json() == {"selections": {"i1": "i1-b"}, "total_score": 8.0}
     assert submit.status_code == 200
     assert submit.json() == {"ok": True, "message": "保存成功"}
+
+
+def test_expired_jw_session_maps_to_401_and_marks_session_logged_out(monkeypatch):
+    fake_store = install_fake_store(monkeypatch)
+    client = TestClient(app)
+    session_id = client.post("/api/sessions").json()["session_id"]
+    client.post(
+        f"/api/sessions/{session_id}/login",
+        json={"account": "a", "password": "p", "captcha": "ok"},
+    )
+
+    def raise_expired():
+        raise JwSessionExpiredError("登录已过期，请重新登录")
+
+    fake_store.next_client.list_evaluations = raise_expired
+
+    response = client.get(f"/api/sessions/{session_id}/evaluations")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "登录已过期，请重新登录"
+    assert fake_store.sessions[session_id]["logged_in"] is False
+
+
+def test_upstream_unavailable_maps_to_503_and_keeps_session(monkeypatch):
+    fake_store = install_fake_store(monkeypatch)
+    client = TestClient(app)
+    session_id = client.post("/api/sessions").json()["session_id"]
+    client.post(
+        f"/api/sessions/{session_id}/login",
+        json={"account": "a", "password": "p", "captcha": "ok"},
+    )
+
+    def raise_upstream():
+        raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
+
+    fake_store.next_client.list_evaluations = raise_upstream
+
+    response = client.get(f"/api/sessions/{session_id}/evaluations")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "教务系统暂时不可用，请稍后重试"
+    assert fake_store.sessions[session_id]["logged_in"] is True

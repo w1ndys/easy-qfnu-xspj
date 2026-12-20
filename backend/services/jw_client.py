@@ -1,5 +1,7 @@
 import base64
 import re
+import time
+from typing import NoReturn
 
 import requests
 
@@ -24,6 +26,29 @@ from core.evaluation_scoring import calculate_total, default_selections
 
 class JwClientError(Exception):
     pass
+
+
+class JwSessionExpiredError(Exception):
+    pass
+
+
+class JwUpstreamError(Exception):
+    pass
+
+
+XSPJ_GET_MAX_ATTEMPTS = 3
+XSPJ_RETRY_DELAYS_SECONDS = (0.25, 0.5)
+RETRYABLE_UPSTREAM_STATUS_CODES = frozenset({404, 408, 500, 502, 503, 504})
+
+
+def _is_retryable_request_error(error: requests.RequestException) -> bool:
+    if isinstance(error, (requests.ConnectionError, requests.Timeout)):
+        return True
+    response = error.response
+    return (
+        response is not None
+        and response.status_code in RETRYABLE_UPSTREAM_STATUS_CODES
+    )
 
 
 class JwClient:
@@ -79,19 +104,14 @@ class JwClient:
             raise JwClientError("登录失败，请检查账号、密码和验证码")
 
     def check_login_status(self) -> bool:
-        response = self.session.get(
-            f"{self.base_url}/jsxsd/framework/xsMain.jsp",
-            timeout=5,
-            allow_redirects=False,
-        )
-        return response.status_code == 200 and "用户登录" not in response.text
+        status = self._probe_login_status()
+        if status is None:
+            raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
+        return status
 
     def list_evaluations(self) -> list[dict]:
-        self.xspj_path = self._get_xspj_path()
+        response = self._get_xspj_list_response()
         url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{self.xspj_path}"
-        # 浏览器使用 GET 访问列表首页（返回全部课程含已评），POST 只返回未评课程
-        response = self.session.get(url, timeout=10)
-        response.raise_for_status()
         rows = extract_table_rows(response.text)
         form_data = extract_form_data(response.text)
         total_pages = extract_total_pages(response.text)
@@ -154,7 +174,11 @@ class JwClient:
 
     def _get_xspj_path(self) -> str:
         response = self.session.get(
-            f"{self.base_url}/jsxsd/xspj/xspj_find.do", timeout=10
+            f"{self.base_url}/jsxsd/xspj/xspj_find.do",
+            headers=self._navigation_headers(
+                f"{self.base_url}/jsxsd/framework/xsMain.jsp"
+            ),
+            timeout=10,
         )
         response.raise_for_status()
         match = re.search(
@@ -162,8 +186,79 @@ class JwClient:
             response.text,
         )
         if not match:
+            login_status = self._probe_login_status()
+            if login_status is False:
+                raise JwSessionExpiredError("登录已过期，请重新登录")
+            if login_status is None:
+                raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
             raise JwClientError("未找到当前评教批次")
         return match.group(1)
+
+    def _get_xspj_list_response(self) -> requests.Response:
+        last_error: requests.RequestException | None = None
+
+        for attempt in range(XSPJ_GET_MAX_ATTEMPTS):
+            try:
+                xspj_path = self._get_xspj_path()
+                url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{xspj_path}"
+                # 浏览器使用 GET 访问列表首页（返回全部课程含已评），POST 只返回未评课程
+                response = self.session.get(
+                    url,
+                    headers=self._navigation_headers(
+                        f"{self.base_url}/jsxsd/xspj/xspj_find.do"
+                    ),
+                    timeout=10,
+                )
+                response.raise_for_status()
+                self.xspj_path = xspj_path
+                return response
+            except requests.RequestException as error:
+                last_error = error
+                if (
+                    attempt + 1 < XSPJ_GET_MAX_ATTEMPTS
+                    and _is_retryable_request_error(error)
+                ):
+                    time.sleep(XSPJ_RETRY_DELAYS_SECONDS[attempt])
+                    continue
+                break
+
+        if last_error is None:
+            raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
+        self._raise_list_unavailable(last_error)
+
+    def _raise_list_unavailable(
+        self, error: requests.RequestException
+    ) -> NoReturn:
+        if self._probe_login_status() is False:
+            raise JwSessionExpiredError("登录已过期，请重新登录") from error
+        raise JwUpstreamError("教务系统暂时不可用，请稍后重试") from error
+
+    def _probe_login_status(self) -> bool | None:
+        try:
+            response = self.session.get(
+                f"{self.base_url}/jsxsd/framework/xsMain.jsp",
+                timeout=5,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            return None
+
+        if response.status_code == 200:
+            return "用户登录" not in response.text
+        if response.status_code in {301, 302, 303, 307, 308}:
+            location = response.headers.get("Location", "")
+            if "login" in location.lower():
+                return False
+        if response.status_code in {401, 403}:
+            return False
+        return None
+
+    @staticmethod
+    def _navigation_headers(referer: str) -> dict[str, str]:
+        return {
+            "Referer": referer,
+            "Upgrade-Insecure-Requests": "1",
+        }
 
     def _get_course_summary(self, course_id: str) -> EvaluationSummary:
         try:

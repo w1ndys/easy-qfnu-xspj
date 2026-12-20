@@ -16,7 +16,11 @@ from backend.schemas import (
     PresetResponse,
     SubmitRequest,
 )
-from backend.services.jw_client import JwClientError
+from backend.services.jw_client import (
+    JwClientError,
+    JwSessionExpiredError,
+    JwUpstreamError,
+)
 from backend.session_store import SessionStore
 
 
@@ -50,9 +54,19 @@ def get_session(session_id: str, require_login: bool = False) -> dict:
 
 
 def handle_client_error(error: Exception) -> HTTPException:
+    if isinstance(error, JwSessionExpiredError):
+        return HTTPException(status_code=401, detail=str(error))
+    if isinstance(error, JwUpstreamError):
+        return HTTPException(status_code=503, detail=str(error))
     if isinstance(error, JwClientError):
         return HTTPException(status_code=400, detail=str(error))
     return HTTPException(status_code=500, detail=f"教务系统请求失败: {error}")
+
+
+def handle_protected_client_error(item: dict, error: Exception) -> HTTPException:
+    if isinstance(error, JwSessionExpiredError):
+        item["logged_in"] = False
+    return handle_client_error(error)
 
 
 @app.post("/api/sessions", response_model=CreateSessionResponse)
@@ -88,7 +102,7 @@ def list_evaluations(session_id: str) -> list[EvaluationSummary]:
     try:
         return item["client"].list_evaluations()
     except Exception as error:
-        raise handle_client_error(error) from error
+        raise handle_protected_client_error(item, error) from error
 
 
 @app.get(
@@ -99,7 +113,7 @@ def get_evaluation_detail(session_id: str, course_id: str) -> EvaluationDetail:
     try:
         return item["client"].get_evaluation_detail(course_id)
     except Exception as error:
-        raise handle_client_error(error) from error
+        raise handle_protected_client_error(item, error) from error
 
 
 @app.post(
@@ -113,7 +127,7 @@ def build_preset(
     try:
         return item["client"].build_preset(course_id, request.target_score)
     except Exception as error:
-        raise handle_client_error(error) from error
+        raise handle_protected_client_error(item, error) from error
 
 
 @app.post(
@@ -128,7 +142,7 @@ def submit_evaluation(
         message = item["client"].submit_evaluation(course_id, request.selections)
         return MessageResponse(ok="保存成功" in message, message=message)
     except Exception as error:
-        raise handle_client_error(error) from error
+        raise handle_protected_client_error(item, error) from error
 
 
 if FRONTEND_DIST.exists():
