@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, TypeVar
 
@@ -6,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.demo_client import DemoJwClient
 from backend.schemas import (
     AuthLoginRequest,
     AuthTokenResponse,
@@ -185,6 +187,20 @@ def auth_login(request: AuthLoginRequest) -> AuthTokenResponse:
     except Exception as error:
         raise handle_pending_login_error(error) from error
     return AuthTokenResponse(token=token, expires_at=expires_at)
+
+
+@app.post("/api/auth/demo-login", response_model=AuthTokenResponse)
+def auth_demo_login() -> AuthTokenResponse:
+    session = ClientSession(
+        client=DemoJwClient(),
+        last_active_at=datetime.now(timezone.utc),
+    )
+    token, expires_at = auth_session_store.create(session)
+    return AuthTokenResponse(
+        token=token,
+        expires_at=expires_at,
+        is_demo=True,
+    )
 
 
 @app.post("/api/auth/logout", response_model=MessageResponse)

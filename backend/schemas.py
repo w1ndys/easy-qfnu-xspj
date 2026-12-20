@@ -18,6 +18,7 @@ class AuthLoginRequest(BaseModel):
 class AuthTokenResponse(BaseModel):
     token: str
     expires_at: datetime
+    is_demo: bool = False
 
 
 class CaptchaResponse(BaseModel):

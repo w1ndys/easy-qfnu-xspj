@@ -230,6 +230,7 @@ def test_login_success_moves_pending_session_and_returns_token(monkeypatch):
     )
 
     assert response.status_code == 200
+    assert response.json()["is_demo"] is False
     token = response.json()["token"]
     assert token
     expires_at = datetime.fromisoformat(
