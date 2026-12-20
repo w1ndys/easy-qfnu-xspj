@@ -3,6 +3,7 @@ import {
   applyEvaluationPreset,
   getEvaluationDetail,
   listEvaluations,
+  submitEvaluation,
 } from "./evaluations";
 import { setAuthToken } from "./authToken";
 
@@ -98,6 +99,33 @@ describe("evaluations API", () => {
     const options = fetchMock.mock.calls[0]?.[1];
     expect(options?.method).toBe("POST");
     expect(options?.body).toBe(JSON.stringify({ target_score: 98 }));
+    expect((options?.headers as Headers).get("Authorization")).toBe(
+      "Bearer token-1",
+    );
+    expect((options?.headers as Headers).get("Content-Type")).toBe(
+      "application/json",
+    );
+  });
+
+  it("携带 Bearer 和当前选择提交当前课程", async () => {
+    setAuthToken("token-1");
+    const selections = { i1: "i1-a", i2: "i2-b" };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, message: "保存成功" }), {
+        status: 200,
+      }),
+    );
+
+    await expect(submitEvaluation("课程/1", selections)).resolves.toEqual({
+      ok: true,
+      message: "保存成功",
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/evaluations/%E8%AF%BE%E7%A8%8B%2F1/submit",
+    );
+    const options = fetchMock.mock.calls[0]?.[1];
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBe(JSON.stringify({ selections }));
     expect((options?.headers as Headers).get("Authorization")).toBe(
       "Bearer token-1",
     );

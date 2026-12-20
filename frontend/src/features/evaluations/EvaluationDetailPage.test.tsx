@@ -12,8 +12,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EvaluationDetail,
   EvaluationPresetResponse,
+  EvaluationSubmitResponse,
+  EvaluationSummary,
 } from "../../api/evaluations";
+import { isDemoMode, setDemoMode } from "../../api/authToken";
 import { ApiError } from "../../api/http";
+import { EvaluationListPage } from "./EvaluationListPage";
 import { EvaluationDetailPage } from "./EvaluationDetailPage";
 
 const evaluationMocks = vi.hoisted(() => ({
@@ -21,9 +25,17 @@ const evaluationMocks = vi.hoisted(() => ({
   applyEvaluationPreset: vi.fn<
     (courseId: string, targetScore: number) => Promise<EvaluationPresetResponse>
   >(),
+  submitEvaluation: vi.fn<
+    (
+      courseId: string,
+      selections: Record<string, string>,
+    ) => Promise<EvaluationSubmitResponse>
+  >(),
+  listEvaluations: vi.fn<() => Promise<EvaluationSummary[]>>(),
 }));
 const authMocks = vi.hoisted(() => ({
   isAuthExpiredError: vi.fn<(error: unknown) => boolean>(),
+  logout: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock("../../api/evaluations", () => evaluationMocks);
@@ -67,10 +79,6 @@ function LoginRouteProbe() {
   );
 }
 
-function EvaluationListRouteProbe() {
-  return <div>评教课程列表页</div>;
-}
-
 function renderDetail(courseId = "course-1", token = "token-1") {
   if (token !== "") {
     sessionStorage.setItem("qfnu_auth_token", token);
@@ -85,7 +93,7 @@ function renderDetail(courseId = "course-1", token = "token-1") {
           path="/evaluations/:courseId"
           element={<EvaluationDetailPage />}
         />
-        <Route path="/evaluations" element={<EvaluationListRouteProbe />} />
+        <Route path="/evaluations" element={<EvaluationListPage />} />
         <Route path="/login" element={<LoginRouteProbe />} />
       </Routes>
     </MemoryRouter>,
@@ -97,6 +105,8 @@ describe("EvaluationDetailPage", () => {
     vi.clearAllMocks();
     sessionStorage.clear();
     localStorage.clear();
+    window.history.replaceState(null, "", "/");
+    vi.spyOn(window.history, "back").mockImplementation(() => undefined);
     authMocks.isAuthExpiredError.mockImplementation(
       (error) => error instanceof ApiError && error.status === 401,
     );
@@ -105,6 +115,12 @@ describe("EvaluationDetailPage", () => {
       selections: { i1: "i1-a", i2: "i2-b" },
       total_score: 17,
     });
+    evaluationMocks.submitEvaluation.mockResolvedValue({
+      ok: true,
+      message: "保存成功",
+    });
+    evaluationMocks.listEvaluations.mockResolvedValue([]);
+    authMocks.logout.mockResolvedValue(undefined);
   });
 
   it("没有认证密钥时直接回到登录页且不请求详情", async () => {
@@ -126,6 +142,9 @@ describe("EvaluationDetailPage", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("正在加载评教详情...");
     expect(screen.getByRole("main")).toHaveAttribute("aria-busy", "true");
+    expect(
+      screen.queryByRole("region", { name: "当前总分与提交操作" }),
+    ).not.toBeInTheDocument();
     expect(evaluationMocks.getEvaluationDetail).toHaveBeenCalledWith("course-1");
 
     view.rerender(
@@ -146,22 +165,27 @@ describe("EvaluationDetailPage", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "课程 A" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toBeInTheDocument();
   });
 
-  it("按后端顺序展示详情、预选和当前总分，并提供返回列表入口", async () => {
+  it("按后端顺序展示详情、预选和底部总分，且不渲染返回入口", async () => {
     renderDetail();
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "课程 A" }),
     ).toBeInTheDocument();
     expect(screen.getByText("授课教师：教师 A")).toBeInTheDocument();
+    const bottomBar = screen.getByRole("region", {
+      name: "当前总分与提交操作",
+    });
+    expect(bottomBar).toHaveTextContent(/当前总分\s*18\s*分/);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
-    ).toHaveTextContent(/当前总分\s*18\s*分/);
-    expect(screen.getByRole("link", { name: "返回课程列表" })).toHaveAttribute(
-      "href",
-      "/evaluations",
-    );
+      within(bottomBar).getByRole("button", { name: "提交评教" }),
+    ).toBeEnabled();
+    expect(screen.getAllByText("当前总分")).toHaveLength(1);
+    expect(screen.queryByText("返回课程列表")).not.toBeInTheDocument();
 
     const groups = screen.getAllByRole("group");
     expect(groups).toHaveLength(2);
@@ -188,6 +212,19 @@ describe("EvaluationDetailPage", () => {
     expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
   });
 
+  it("仅当前标签页为演示会话时显示演示模式标识", async () => {
+    const realView = renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    expect(screen.queryByText("演示模式")).not.toBeInTheDocument();
+    realView.unmount();
+
+    sessionStorage.clear();
+    setDemoMode(true);
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    expect(screen.getByText("演示模式")).toBeInTheDocument();
+  });
+
   it("切换选项时更新互斥选择和总分，且不发送网络请求或写入存储", async () => {
     const user = userEvent.setup();
     renderDetail();
@@ -203,7 +240,7 @@ describe("EvaluationDetailPage", () => {
     expect(firstOptions[1]).not.toBeChecked();
     expect(secondOptions[0]).toBeChecked();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*20\s*分/);
     expect(evaluationMocks.getEvaluationDetail).toHaveBeenCalledTimes(1);
 
@@ -212,7 +249,7 @@ describe("EvaluationDetailPage", () => {
     expect(secondOptions[1]).toBeChecked();
     expect(firstOptions[0]).toBeChecked();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*17\s*分/);
     expect(evaluationMocks.getEvaluationDetail).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(0);
@@ -235,7 +272,7 @@ describe("EvaluationDetailPage", () => {
     expect(firstOptions[0]).toBeChecked();
     expect(firstOptions[1]).not.toBeChecked();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*20\s*分/);
   });
 
@@ -262,18 +299,18 @@ describe("EvaluationDetailPage", () => {
 
     await screen.findByRole("heading", { level: 1, name: "课程 A" });
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*8\.5\s*分/);
 
     const options = screen.getAllByRole("radio");
     await user.click(options[1]);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*8\.25\s*分/);
 
     await user.click(options[2]);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*8\.33\s*分/);
   });
 
@@ -341,7 +378,7 @@ describe("EvaluationDetailPage", () => {
     ].map((option) => (option as HTMLInputElement).checked);
     expect(afterSelections).toEqual(beforeSelections);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*18\s*分/);
     expect(screen.getByRole("button", { name: "100 分" })).toBeEnabled();
 
@@ -378,7 +415,7 @@ describe("EvaluationDetailPage", () => {
     });
     expect(await screen.findByText("已应用 100 分预设")).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*100\s*分/);
   });
 
@@ -398,13 +435,13 @@ describe("EvaluationDetailPage", () => {
     expect(within(groups[0]).getAllByRole("radio")[0]).toBeChecked();
     expect(within(groups[1]).getAllByRole("radio")[1]).toBeChecked();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*17\s*分/);
 
     await user.click(within(groups[0]).getAllByRole("radio")[1]);
     expect(screen.queryByText("目标 98 分，实际 17 分")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*15\s*分/);
   });
 
@@ -434,8 +471,9 @@ describe("EvaluationDetailPage", () => {
     expect(
       screen.getAllByRole("radio").every((radio) => (radio as HTMLInputElement).disabled),
     ).toBe(true);
+    expect(screen.getByRole("button", { name: "提交评教" })).toBeDisabled();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*18\s*分/);
 
     fireEvent.click(presetButton);
@@ -453,8 +491,9 @@ describe("EvaluationDetailPage", () => {
     expect(
       screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).disabled),
     ).toBe(true);
+    expect(screen.getByRole("button", { name: "提交评教" })).toBeEnabled();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*98\s*分/);
   });
 
@@ -480,7 +519,7 @@ describe("EvaluationDetailPage", () => {
     expect(within(groups[0]).getAllByRole("radio")[1]).toBeChecked();
     expect(within(groups[1]).getAllByRole("radio")[0]).toBeChecked();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*18\s*分/);
     expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
     expect(screen.getByRole("button", { name: "98 分" })).toBeEnabled();
@@ -489,7 +528,7 @@ describe("EvaluationDetailPage", () => {
     expect(await screen.findByText("已应用 98 分预设")).toBeInTheDocument();
     expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledTimes(2);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*98\s*分/);
   });
 
@@ -563,9 +602,10 @@ describe("EvaluationDetailPage", () => {
     expect(summaryItems[1]).toHaveTextContent("优");
     expect(summaryItems[1]).toHaveTextContent("10 分");
 
-    expect(within(dialog).getByRole("button", { name: "确认提交" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "确认提交" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "提交评教" })).toBeDisabled();
     expect(screen.queryByRole("link", { name: "返回课程列表" })).not.toBeInTheDocument();
+    expect(screen.queryByText("返回课程列表")).not.toBeInTheDocument();
     expect(
       screen
         .getAllByRole("radio")
@@ -580,10 +620,11 @@ describe("EvaluationDetailPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(evaluationMocks.submitEvaluation).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "提交评教" })).toBeEnabled();
-    expect(screen.getByRole("link", { name: "返回课程列表" })).toBeInTheDocument();
+    expect(screen.queryByText("返回课程列表")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*18\s*分/);
     expect(within(screen.getAllByRole("group")[0]).getAllByRole("radio")[1]).toBeChecked();
     expect(localStorage.length).toBe(0);
@@ -594,8 +635,243 @@ describe("EvaluationDetailPage", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*18\s*分/);
+  });
+
+  it("确认提交发送当前选择，成功后返回列表并重新加载最新状态", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.listEvaluations.mockResolvedValue([
+      {
+        id: "0",
+        course_name: "课程 A",
+        teacher_name: "教师 A",
+        status: "已提交",
+      },
+    ]);
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(
+      within(screen.getAllByRole("group")[0]).getAllByRole("radio")[0],
+    );
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    );
+
+    await waitFor(() => {
+      expect(evaluationMocks.submitEvaluation).toHaveBeenCalledWith(
+        "course-1",
+        { i1: "i1-a", i2: "i2-a" },
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "评教课程" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("已提交")).toBeInTheDocument();
+    expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/提交成功/)).not.toBeInTheDocument();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("提交期间显示进度并阻止重复提交和所有后台操作", async () => {
+    let resolveSubmit: (value: EvaluationSubmitResponse) => void = () =>
+      undefined;
+    evaluationMocks.submitEvaluation.mockReturnValue(
+      new Promise<EvaluationSubmitResponse>((resolve) => {
+        resolveSubmit = resolve;
+      }),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await userEvent.setup().click(
+      screen.getByRole("button", { name: "提交评教" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    const confirmButton = within(dialog).getByRole("button", {
+      name: "确认提交",
+    });
+
+    fireEvent.click(confirmButton);
+    fireEvent.click(confirmButton);
+
+    expect(
+      await screen.findByText("正在提交评教..."),
+    ).toBeInTheDocument();
+    expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+    expect(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "取消" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "提交评教" })).toBeDisabled();
+    expect(
+      screen
+        .getAllByRole("button", { name: /\d+ 分/ })
+        .every((button) => (button as HTMLButtonElement).disabled),
+    ).toBe(true);
+    expect(
+      screen
+        .getAllByRole("radio")
+        .every((radio) => (radio as HTMLInputElement).disabled),
+    ).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => {
+      resolveSubmit({ ok: true, message: "保存成功" });
+    });
+    expect(await screen.findByText("暂无评教课程")).toBeInTheDocument();
+    expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+  });
+
+  it("提交返回 ok: false 时保留摘要和状态，并可显式重试成功", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.submitEvaluation
+      .mockResolvedValueOnce({
+        ok: false,
+        message: "当前课程不允许提交",
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        message: "保存成功",
+      });
+    evaluationMocks.listEvaluations.mockResolvedValue([
+      {
+        id: "0",
+        course_name: "课程 A",
+        teacher_name: "教师 A",
+        status: "已提交",
+      },
+    ]);
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "当前课程不允许提交",
+    );
+    expect(screen.getByRole("dialog", { name: "确认提交" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+    expect(
+      within(screen.getAllByRole("group")[0]).getAllByRole("radio")[1],
+    ).toBeChecked();
+    expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+
+    const retryButton = within(dialog).getByRole("button", {
+      name: "重试提交",
+    });
+    expect(retryButton).toBeEnabled();
+    await user.click(retryButton);
+
+    await waitFor(() => {
+      expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText("已提交")).toBeInTheDocument();
+    expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(1);
+  });
+
+  it("提交发生 HTTP 错误时保留详情与选择，取消后不发第二次请求", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.submitEvaluation.mockRejectedValue(
+      new ApiError("教务系统暂时不可用，请稍后重试", 503),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "教务系统暂时不可用，请稍后重试",
+    );
+    expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+    expect(
+      within(screen.getAllByRole("group")[0]).getAllByRole("radio")[1],
+    ).toBeChecked();
+    expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+  });
+
+  it("提交返回 401 时清除 token 和演示标志并携带过期提示回登录页", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.submitEvaluation.mockRejectedValue(
+      new ApiError("登录已过期，请重新登录", 401),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    setDemoMode(true);
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    );
+
+    expect(await screen.findByText("登录页")).toBeInTheDocument();
+    expect(screen.getByTestId("login-notice")).toHaveTextContent(
+      "session-expired",
+    );
+    expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+    expect(isDemoMode()).toBe(false);
+  });
+
+  it("页面卸载后忽略迟到的提交响应", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    let resolveSubmit: (value: EvaluationSubmitResponse) => void = () =>
+      undefined;
+    evaluationMocks.submitEvaluation.mockReturnValue(
+      new Promise<EvaluationSubmitResponse>((resolve) => {
+        resolveSubmit = resolve;
+      }),
+    );
+
+    const view = renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    const dialog = await screen.findByRole("dialog", { name: "确认提交" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认提交" }),
+    );
+    await waitFor(() => {
+      expect(evaluationMocks.submitEvaluation).toHaveBeenCalledTimes(1);
+    });
+
+    view.unmount();
+    await act(async () => {
+      resolveSubmit({ ok: true, message: "保存成功" });
+    });
+
+    expect(evaluationMocks.listEvaluations).not.toHaveBeenCalled();
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("存在未选择指标时阻止打开提交摘要", async () => {
@@ -615,8 +891,38 @@ describe("EvaluationDetailPage", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*10\s*分/);
+  });
+
+  it("系统返回优先关闭 100 分和提交摘要抽屉并停留详情页", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+
+    await user.click(screen.getByRole("button", { name: "100 分" }));
+    await screen.findByRole("dialog", { name: "应用 100 分预设？" });
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "课程 A" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "提交评教" }));
+    await screen.findByRole("dialog", { name: "确认提交" });
+    act(() => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "课程 A" }),
+    ).toBeInTheDocument();
   });
 
   it("无效或缺失选择显示为未选，并只累计有效选择", async () => {
@@ -650,13 +956,12 @@ describe("EvaluationDetailPage", () => {
         .some((option) => (option as HTMLInputElement).checked),
     ).toBe(false);
     expect(
-      screen.getByRole("region", { name: "当前总分" }),
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
     ).toHaveTextContent(/当前总分\s*10\s*分/);
     expect(screen.queryByText(/999/)).not.toBeInTheDocument();
   });
 
   it("详情失败显示错误和重试，请求进行中重复点击只重试一次", async () => {
-    const user = userEvent.setup();
     let resolveRetry: (detail: EvaluationDetail) => void = () => undefined;
     evaluationMocks.getEvaluationDetail
       .mockRejectedValueOnce(new ApiError("请求失败（502）", 502))
@@ -669,6 +974,9 @@ describe("EvaluationDetailPage", () => {
     renderDetail();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("请求失败（502）");
+    expect(
+      screen.queryByRole("region", { name: "当前总分与提交操作" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "课程 A" })).not.toBeInTheDocument();
     expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
 
@@ -685,12 +993,11 @@ describe("EvaluationDetailPage", () => {
       await screen.findByRole("heading", { level: 1, name: "课程 A" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("link", { name: "返回课程列表" }));
-    expect(await screen.findByText("评教课程列表页")).toBeInTheDocument();
+    expect(screen.queryByText("返回课程列表")).not.toBeInTheDocument();
   });
 
   it("详情返回 401 时清除 token 并携带过期提示回登录页", async () => {
+    setDemoMode(true);
     evaluationMocks.getEvaluationDetail.mockRejectedValue(
       new ApiError("登录已过期，请重新登录", 401),
     );
@@ -702,6 +1009,7 @@ describe("EvaluationDetailPage", () => {
       "session-expired",
     );
     expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+    expect(isDemoMode()).toBe(false);
   });
 
   it("详情返回 404 时作为普通错误处理并保留 token", async () => {

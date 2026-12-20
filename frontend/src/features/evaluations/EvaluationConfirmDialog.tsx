@@ -1,7 +1,11 @@
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import styles from "./EvaluationConfirmDialog.module.css";
+import { useDrawerBackGuard } from "./useDrawerBackGuard";
+
+const TRANSITION_DURATION_MS = 180;
 
 interface EvaluationConfirmDialogProps {
+  open: boolean;
   title: string;
   description?: ReactNode;
   children?: ReactNode;
@@ -15,7 +19,15 @@ interface EvaluationConfirmDialogProps {
   onConfirm: () => void;
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 export function EvaluationConfirmDialog({
+  open,
   title,
   description,
   children,
@@ -30,10 +42,52 @@ export function EvaluationConfirmDialog({
 }: EvaluationConfirmDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
+  const [rendered, setRendered] = useState(open);
+  const [visible, setVisible] = useState(open);
+  const renderedRef = useRef(open);
 
   useEffect(() => {
+    if (open) {
+      renderedRef.current = true;
+      setRendered(true);
+      const frame = window.requestAnimationFrame(() => {
+        setVisible(true);
+      });
+      return () => {
+        window.cancelAnimationFrame(frame);
+      };
+    }
+
+    if (busy) {
+      return;
+    }
+
+    setVisible(false);
+    if (!renderedRef.current) {
+      return;
+    }
+    if (prefersReducedMotion()) {
+      renderedRef.current = false;
+      setRendered(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      renderedRef.current = false;
+      setRendered(false);
+    }, TRANSITION_DURATION_MS);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [busy, open]);
+
+  useEffect(() => {
+    if (!open || !rendered || busy) {
+      return;
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !busy) {
+      if (event.key === "Escape") {
         onCancel();
       }
     }
@@ -42,12 +96,25 @@ export function EvaluationConfirmDialog({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [busy, onCancel]);
+  }, [busy, onCancel, open, rendered]);
+
+  useDrawerBackGuard({
+    open: open || (busy && rendered),
+    busy,
+    onBackClose: onCancel,
+  });
+
+  if (!rendered) {
+    return null;
+  }
 
   return (
-    <div className={styles.backdrop}>
+    <div
+      className={`${styles.backdrop} ${visible ? styles.visible : ""}`}
+      aria-hidden={!visible}
+    >
       <div
-        className={styles.dialog}
+        className={`${styles.dialog} ${visible ? styles.dialogVisible : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

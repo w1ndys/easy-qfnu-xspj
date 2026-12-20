@@ -11,13 +11,13 @@
   min-height: 100vh;
   min-height: 100svh;
   margin: 0 auto;
-  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  padding: max(24px, env(safe-area-inset-top)) 24px calc(104px + var(--safe-bottom));
 }
 
 .brandBar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 16px;
   margin-bottom: 30px;
 }
@@ -30,31 +30,22 @@
   letter-spacing: 0.02em;
 }
 
-.backLink {
-  flex: none;
-  display: inline-flex;
+.brandIdentity {
+  display: flex;
   align-items: center;
-  min-height: 36px;
-  padding: 6px 0;
+  gap: 10px;
+  min-width: 0;
+}
+
+.demoMode {
+  flex: none;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border);
   color: var(--color-muted);
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.backLink:focus-visible {
-  outline: 2px solid var(--color-text);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-.backDisabled {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 6px 0;
-  color: #a1a1aa;
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .detailHeader {
@@ -64,7 +55,7 @@
 .kicker {
   margin: 0 0 6px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
 }
 
@@ -80,40 +71,9 @@
 .teacherName {
   margin: 8px 0 0;
   color: var(--color-muted);
-  font-size: 14px;
+  font-size: var(--mobile-text-action);
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.scoreSummary {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-  padding: 15px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-surface);
-}
-
-.scoreLabel {
-  color: var(--color-muted);
-  font-size: 13px;
-}
-
-.scoreValue {
-  color: var(--color-text);
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.scoreUnit {
-  color: var(--color-muted);
-  font-size: 13px;
-  font-weight: 400;
 }
 
 .presetSection {
@@ -128,16 +88,17 @@
 
 .presetButton {
   min-width: 0;
-  min-height: 42px;
+  min-height: var(--touch-target-primary);
   padding: 8px 4px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 13px;
+  font-size: var(--mobile-text-action);
   font-weight: 600;
   line-height: 1.3;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .presetButton:active {
@@ -157,7 +118,7 @@
 .presetFeedback,
 .presetError {
   margin: 10px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -192,7 +153,7 @@
   width: 100%;
   padding: 0;
   color: var(--color-text);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -209,9 +170,10 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
-  min-height: 44px;
-  padding: 6px 0;
+  min-height: var(--touch-target-primary);
+  padding: 8px 4px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .optionRow:active {
@@ -233,43 +195,89 @@
 .optionLabel {
   min-width: 0;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: var(--mobile-text-body);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .optionScore {
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.submitSection {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-border);
+.submitValidationError {
+  margin: 14px 2px 0;
+  color: var(--color-danger);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
-.submitValidationError {
-  margin: 0 0 10px;
-  color: var(--color-danger);
+.bottomBar {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 20;
+  width: min(100%, 420px);
+  padding: 10px 24px var(--safe-bottom);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  transform: translateX(-50%);
+}
+
+.bottomBarInner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 1.3fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.bottomTotal {
+  min-width: 0;
+}
+
+.bottomTotalLabel {
+  display: block;
+  color: var(--color-muted);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.3;
+}
+
+.bottomTotalValue {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bottomTotalUnit {
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .submitButton {
   width: 100%;
-  min-height: 46px;
+  min-height: var(--touch-target-primary);
   padding: 10px 16px;
   border: 1px solid var(--color-primary);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--color-primary);
   color: var(--color-surface);
-  font-size: 15px;
+  font-size: var(--mobile-text-body);
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.submitButton:active {
+  opacity: 0.86;
 }
 
 .submitButton:focus-visible {
@@ -375,7 +383,7 @@
 
 .stateBox p {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
 }
 
@@ -388,15 +396,16 @@
 }
 
 .retryButton {
-  min-height: 36px;
+  min-height: var(--touch-target-min);
   padding: 6px 10px;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: var(--color-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .retryButton:focus-visible {

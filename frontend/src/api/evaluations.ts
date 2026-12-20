@@ -33,6 +33,11 @@ export interface EvaluationPresetResponse {
   total_score: number;
 }
 
+export interface EvaluationSubmitResponse {
+  ok: boolean;
+  message: string;
+}
+
 export async function listEvaluations(): Promise<EvaluationSummary[]> {
   return authorizedRequest<EvaluationSummary[]>("/api/evaluations");
 }
@@ -54,6 +59,19 @@ export async function applyEvaluationPreset(
     {
       method: "POST",
       body: JSON.stringify({ target_score: targetScore }),
+    },
+  );
+}
+
+export async function submitEvaluation(
+  courseId: string,
+  selections: Record<string, string>,
+): Promise<EvaluationSubmitResponse> {
+  return authorizedRequest<EvaluationSubmitResponse>(
+    `/api/evaluations/${encodeURIComponent(courseId)}/submit`,
+    {
+      method: "POST",
+      body: JSON.stringify({ selections }),
     },
   );
 }

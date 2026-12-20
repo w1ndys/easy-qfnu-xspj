@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SpinLoading } from "antd-mobile";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { isAuthExpiredError } from "../../api/auth";
-import { clearAuthToken, getAuthToken } from "../../api/authToken";
+import {
+  clearAuthToken,
+  getAuthToken,
+  isDemoMode,
+} from "../../api/authToken";
 import {
   applyEvaluationPreset,
   getEvaluationDetail,
+  submitEvaluation,
   type EvaluationDetail,
   type EvaluationIndicator,
 } from "../../api/evaluations";
@@ -114,11 +119,17 @@ export function EvaluationDetailPage() {
   const [confirming100, setConfirming100] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [submitValidationError, setSubmitValidationError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
   const presetInteractionInFlight = useRef(false);
+  const submissionInFlight = useRef(false);
   const backgroundLocked =
-    confirming100 || submitDialogOpen || presetTarget !== null;
+    confirming100 ||
+    submitDialogOpen ||
+    presetTarget !== null ||
+    submitting;
 
   const loadDetail = useCallback(async () => {
     if (requestInFlight.current) {
@@ -149,6 +160,8 @@ export function EvaluationDetailPage() {
     setConfirming100(false);
     setSubmitDialogOpen(false);
     setSubmitValidationError("");
+    setSubmitting(false);
+    setSubmitError("");
 
     try {
       const data = await getEvaluationDetail(courseId);
@@ -188,6 +201,7 @@ export function EvaluationDetailPage() {
       requestGeneration.current += 1;
       requestInFlight.current = false;
       presetInteractionInFlight.current = false;
+      submissionInFlight.current = false;
     };
   }, [loadDetail]);
 
@@ -209,6 +223,7 @@ export function EvaluationDetailPage() {
     setTotalScore(calculateTotal(detail.indicators, nextSelections));
     setPresetError("");
     setPresetResult("");
+    setSubmitValidationError("");
   }
 
   async function applyPreset(targetScore: number) {
@@ -223,6 +238,7 @@ export function EvaluationDetailPage() {
       setPresetTarget(targetScore);
       setPresetError("");
       setPresetResult("");
+      setSubmitValidationError("");
 
       try {
         const preset = await applyEvaluationPreset(courseId, targetScore);
@@ -310,6 +326,54 @@ export function EvaluationDetailPage() {
     setSubmitDialogOpen(true);
   }
 
+  async function handleConfirmSubmit() {
+    if (
+      !detail ||
+      !courseId ||
+      submissionInFlight.current ||
+      presetInteractionInFlight.current
+    ) {
+      return;
+    }
+
+    const generation = requestGeneration.current;
+    submissionInFlight.current = true;
+    setSubmitting(true);
+    setSubmitError("");
+
+    try {
+      const result = await submitEvaluation(courseId, selections);
+      if (generation !== requestGeneration.current) {
+        return;
+      }
+      if (result.ok) {
+        navigate("/evaluations", { replace: true });
+        return;
+      }
+      setSubmitError(result.message || "提交未成功，请稍后重试");
+    } catch (error) {
+      if (generation !== requestGeneration.current) {
+        return;
+      }
+      if (isAuthExpiredError(error)) {
+        clearAuthToken();
+        navigate("/login", {
+          replace: true,
+          state: { notice: SESSION_EXPIRED_NOTICE },
+        });
+        return;
+      }
+      setSubmitError(
+        error instanceof Error ? error.message : "提交失败，请稍后重试",
+      );
+    } finally {
+      submissionInFlight.current = false;
+      if (generation === requestGeneration.current) {
+        setSubmitting(false);
+      }
+    }
+  }
+
   const submissionSummary =
     detail === null
       ? null
@@ -319,16 +383,12 @@ export function EvaluationDetailPage() {
     <main className={styles.page} aria-busy={loading}>
       <div className={styles.shell}>
         <header className={styles.brandBar}>
-          <span className={styles.brandName}>曲奇评教助手</span>
-          {backgroundLocked ? (
-            <span className={styles.backDisabled} aria-disabled="true">
-              返回课程列表
-            </span>
-          ) : (
-            <Link className={styles.backLink} to="/evaluations">
-              返回课程列表
-            </Link>
-          )}
+          <div className={styles.brandIdentity}>
+            <span className={styles.brandName}>曲奇评教助手</span>
+            {isDemoMode() ? (
+              <span className={styles.demoMode}>演示模式</span>
+            ) : null}
+          </div>
         </header>
 
         {loading ? (
@@ -364,14 +424,6 @@ export function EvaluationDetailPage() {
                 授课教师：{detail.teacher_name}
               </p>
             </header>
-
-            <section className={styles.scoreSummary} aria-label="当前总分">
-              <span className={styles.scoreLabel}>当前总分</span>
-              <output className={styles.scoreValue}>
-                {formatScore(totalScore)}
-                <span className={styles.scoreUnit}> 分</span>
-              </output>
-            </section>
 
             <section className={styles.presetSection} aria-label="分数预设">
               <div
@@ -455,47 +507,71 @@ export function EvaluationDetailPage() {
               ))}
             </div>
 
-            <section className={styles.submitSection} aria-label="提交评教">
-              {submitValidationError ? (
-                <p className={styles.submitValidationError} role="alert">
-                  {submitValidationError}
-                </p>
-              ) : null}
-              <button
-                className={styles.submitButton}
-                type="button"
-                disabled={backgroundLocked}
-                onClick={handleOpenSubmit}
-              >
-                提交评教
-              </button>
-            </section>
+            {submitValidationError ? (
+              <p className={styles.submitValidationError} role="alert">
+                {submitValidationError}
+              </p>
+            ) : null}
           </>
         ) : null}
       </div>
 
-      {confirming100 ? (
-        <EvaluationConfirmDialog
-          title="应用 100 分预设？"
-          description="满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？"
-          cancelLabel="取消"
-          confirmLabel="继续"
-          onCancel={cancel100Preset}
-          onConfirm={confirm100Preset}
-        />
+      {!loading && detail ? (
+        <section
+          className={styles.bottomBar}
+          aria-label="当前总分与提交操作"
+          aria-busy={submitting}
+        >
+          <div className={styles.bottomBarInner}>
+            <div className={styles.bottomTotal}>
+              <span className={styles.bottomTotalLabel}>当前总分</span>
+              <output className={styles.bottomTotalValue}>
+                {formatScore(totalScore)}
+                <span className={styles.bottomTotalUnit}> 分</span>
+              </output>
+            </div>
+            <button
+              className={styles.submitButton}
+              type="button"
+              disabled={backgroundLocked}
+              onClick={handleOpenSubmit}
+            >
+              提交评教
+            </button>
+          </div>
+        </section>
       ) : null}
 
-      {submitDialogOpen && detail && submissionSummary ? (
-        <EvaluationConfirmDialog
-          title="确认提交"
-          cancelLabel="取消"
-          confirmLabel="确认提交"
-          confirmDisabled
-          onCancel={() => {
-            setSubmitDialogOpen(false);
-          }}
-          onConfirm={() => undefined}
-        >
+      <EvaluationConfirmDialog
+        open={confirming100}
+        title="应用 100 分预设？"
+        description="满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？"
+        cancelLabel="取消"
+        confirmLabel="继续"
+        onCancel={cancel100Preset}
+        onConfirm={confirm100Preset}
+      />
+
+      <EvaluationConfirmDialog
+        open={submitDialogOpen && detail !== null && submissionSummary !== null}
+        title="确认提交"
+        cancelLabel="取消"
+        confirmLabel={submitError ? "重试提交" : "确认提交"}
+        busy={submitting}
+        busyMessage="正在提交评教..."
+        errorMessage={submitError}
+        onCancel={() => {
+          if (submitting) {
+            return;
+          }
+          setSubmitError("");
+          setSubmitDialogOpen(false);
+        }}
+        onConfirm={() => {
+          void handleConfirmSubmit();
+        }}
+      >
+        {detail && submissionSummary ? (
           <div className={styles.submissionSummary}>
             <dl className={styles.summaryMeta}>
               <div>
@@ -525,8 +601,8 @@ export function EvaluationDetailPage() {
               ))}
             </ol>
           </div>
-        </EvaluationConfirmDialog>
-      ) : null}
+        ) : null}
+      </EvaluationConfirmDialog>
     </main>
   );
 }
