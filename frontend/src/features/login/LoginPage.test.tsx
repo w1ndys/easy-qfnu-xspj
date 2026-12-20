@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
+import { AppRoutes } from "../../app/router";
 import { LoginPage } from "./LoginPage";
 
 const sessionMocks = vi.hoisted(() => ({
@@ -11,6 +12,12 @@ const sessionMocks = vi.hoisted(() => ({
   fetchCaptcha: vi.fn<(sessionId: string) => Promise<string>>(),
   getSessionId: vi.fn<() => string>(),
   isSessionExpiredError: vi.fn<(error: unknown) => boolean>(),
+  login: vi.fn<
+    (
+      sessionId: string,
+      payload: { account: string; password: string; captcha: string },
+    ) => Promise<{ ok: boolean; message: string }>
+  >(),
 }));
 
 vi.mock("../../api/sessions", () => sessionMocks);
@@ -22,6 +29,14 @@ function renderLoginPage() {
   return render(
     <MemoryRouter initialEntries={["/login"]}>
       <LoginPage />
+    </MemoryRouter>,
+  );
+}
+
+function renderLoginFlow() {
+  return render(
+    <MemoryRouter initialEntries={["/login"]}>
+      <AppRoutes />
     </MemoryRouter>,
   );
 }
@@ -302,5 +317,120 @@ describe("LoginPage", () => {
     expect(screen.getByText(/最终结果以教务系统为准/)).toBeInTheDocument();
     expect(screen.queryByText("换一张")).not.toBeInTheDocument();
     expect(screen.queryByText(/临时版本|页面不美观|会自动休眠/)).not.toBeInTheDocument();
+  });
+
+  it("必填项缺失时显示具体错误并聚焦首个缺失字段", async () => {
+    const user = userEvent.setup();
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+
+    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
+
+    expect(screen.getByText("请输入教务账号")).toBeInTheDocument();
+    expect(screen.getByText("请输入密码")).toBeInTheDocument();
+    expect(screen.getByText("请输入验证码")).toBeInTheDocument();
+    expect(sessionMocks.login).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.getByLabelText("教务账号")).toHaveFocus();
+    });
+  });
+
+  it("登录成功后进入占位页且不展示虚构评教数据", async () => {
+    const user = userEvent.setup();
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+    sessionMocks.login.mockResolvedValue({ ok: true, message: "登录成功" });
+
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+
+    await user.type(screen.getByLabelText("教务账号"), "test-account");
+    await user.type(screen.getByLabelText("密码"), "test-password");
+    await user.type(screen.getByLabelText("验证码"), "ABCD");
+    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "登录成功" }),
+    ).toBeInTheDocument();
+    expect(sessionMocks.login).toHaveBeenCalledWith("session-existing", {
+      account: "test-account",
+      password: "test-password",
+      captcha: "ABCD",
+    });
+    expect(
+      screen.getByText("课程列表将在下一阶段接入，本阶段用于验收登录和会话恢复流程。"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "返回登录" })).toBeInTheDocument();
+    expect(screen.queryByText("授课教师")).not.toBeInTheDocument();
+    expect(screen.queryByText("暂无评教课程")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回登录" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "曲奇评教助手" }),
+    ).toBeInTheDocument();
+  });
+
+  it("登录响应未确认成功时停留在登录页并显示错误", async () => {
+    const user = userEvent.setup();
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+    sessionMocks.login.mockResolvedValue({ ok: false, message: "登录未完成" });
+
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+
+    await user.type(screen.getByLabelText("教务账号"), "test-account");
+    await user.type(screen.getByLabelText("密码"), "test-password");
+    await user.type(screen.getByLabelText("验证码"), "ABCD");
+    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("登录未完成");
+    expect(screen.getByLabelText("教务账号")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("后端拒绝登录时显示错误且不进入占位页", async () => {
+    const user = userEvent.setup();
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+    sessionMocks.login.mockRejectedValue(new ApiError("验证码错误，请刷新后重试", 400));
+
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+
+    await user.type(screen.getByLabelText("教务账号"), "test-account");
+    await user.type(screen.getByLabelText("密码"), "test-password");
+    await user.type(screen.getByLabelText("验证码"), "ABCD");
+    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "验证码错误，请刷新后重试",
+    );
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("无成功导航状态直接访问占位页时回到登录页", async () => {
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+
+    render(
+      <MemoryRouter initialEntries={["/evaluations"]}>
+        <AppRoutes />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "曲奇评教助手" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
+    ).not.toBeInTheDocument();
   });
 });

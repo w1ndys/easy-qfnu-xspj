@@ -10,6 +10,17 @@ export interface CaptchaResponse {
   image_base64: string;
 }
 
+export interface LoginRequest {
+  account: string;
+  password: string;
+  captcha: string;
+}
+
+export interface LoginResponse {
+  ok: boolean;
+  message: string;
+}
+
 export function getSessionId(): string {
   return localStorage.getItem(SESSION_STORAGE_KEY) ?? "";
 }
@@ -35,4 +46,14 @@ export async function createSession(): Promise<string> {
 export async function fetchCaptcha(sessionId: string): Promise<string> {
   const data = await request<CaptchaResponse>(`/api/sessions/${sessionId}/captcha`);
   return data.image_base64;
+}
+
+export async function login(
+  sessionId: string,
+  payload: LoginRequest,
+): Promise<LoginResponse> {
+  return request<LoginResponse>(`/api/sessions/${sessionId}/login`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

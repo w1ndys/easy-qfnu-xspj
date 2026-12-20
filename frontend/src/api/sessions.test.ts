@@ -6,6 +6,7 @@ import {
   fetchCaptcha,
   getSessionId,
   isSessionExpiredError,
+  login,
 } from "./sessions";
 
 const fetchMock =
@@ -56,6 +57,32 @@ describe("sessions API", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/sessions/session-123/captcha",
       expect.any(Object),
+    );
+  });
+
+  it("提交登录请求并返回后端结果", async () => {
+    installFetchMock();
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, message: "登录成功" }), { status: 200 }),
+    );
+
+    await expect(
+      login("session-123", {
+        account: "test-account",
+        password: "test-password",
+        captcha: "ABCD",
+      }),
+    ).resolves.toEqual({ ok: true, message: "登录成功" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/sessions/session-123/login",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          account: "test-account",
+          password: "test-password",
+          captcha: "ABCD",
+        }),
+      }),
     );
   });
 

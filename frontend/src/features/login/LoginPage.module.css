@@ -70,6 +70,13 @@
   font-weight: 400;
 }
 
+.fieldError {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .inputSurface {
   display: flex;
   align-items: center;
@@ -178,6 +185,10 @@
   border-radius: 10px;
   background: #fef2f2;
   color: #991b1b;
+}
+
+.errorBannerNoAction {
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .errorMark {

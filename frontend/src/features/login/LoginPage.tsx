@@ -1,9 +1,14 @@
-import { useEffect } from "react";
-import { Button, Input, SpinLoading } from "antd-mobile";
+import { useEffect, useRef, type FormEvent } from "react";
+import { Button, Input, SpinLoading, type InputRef } from "antd-mobile";
+import { useNavigate } from "react-router-dom";
 import styles from "./LoginPage.module.css";
 import { useLoginFlow } from "./useLoginFlow";
 
 export function LoginPage() {
+  const navigate = useNavigate();
+  const accountInputRef = useRef<InputRef>(null);
+  const passwordInputRef = useRef<InputRef>(null);
+  const captchaInputRef = useRef<InputRef>(null);
   const {
     account,
     password,
@@ -11,12 +16,16 @@ export function LoginPage() {
     captchaImage,
     status,
     errorMessage,
+    submitting,
+    submitErrorMessage,
+    fieldErrors,
     setAccount,
     setPassword,
     setCaptcha,
     initialize,
     refreshCaptcha,
     recreateSession,
+    submitLogin,
     retry,
   } = useLoginFlow();
 
@@ -24,15 +33,43 @@ export function LoginPage() {
     void initialize();
   }, [initialize]);
 
+  useEffect(() => {
+    if (fieldErrors.account) {
+      accountInputRef.current?.focus();
+    } else if (fieldErrors.password) {
+      passwordInputRef.current?.focus();
+    } else if (fieldErrors.captcha) {
+      captchaInputRef.current?.focus();
+    }
+  }, [fieldErrors]);
+
   const isPreparing = status === "preparing";
   const isReady = status === "ready";
   const isError = status === "error";
-  const statusText = isPreparing ? "正在加载验证码" : isReady ? "验证码已加载" : "验证码加载失败";
+  const isBusy = isPreparing || submitting;
+  const statusText = submitting
+    ? "正在登录"
+    : isPreparing
+      ? "正在加载验证码"
+      : isReady
+        ? "验证码已加载"
+        : "验证码加载失败";
   const captchaButtonLabel = isPreparing
     ? "正在加载验证码"
     : isError
       ? "重试加载验证码"
       : "刷新验证码";
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const succeeded = await submitLogin();
+    if (succeeded) {
+      navigate("/evaluations", {
+        replace: true,
+        state: { loginSucceeded: true },
+      });
+    }
+  }
 
   return (
     <main className={styles.page}>
@@ -45,13 +82,20 @@ export function LoginPage() {
         </header>
 
         <section className={styles.content} aria-label="教务登录表单">
-          <form className={styles.form} onSubmit={(event) => event.preventDefault()} noValidate>
+          <form
+            className={styles.form}
+            onSubmit={(event) => {
+              void handleSubmit(event);
+            }}
+            noValidate
+          >
             <div className={styles.field}>
               <label className={styles.label} htmlFor="login-account">
                 教务账号
               </label>
               <div className={styles.inputSurface}>
                 <Input
+                  ref={accountInputRef}
                   id="login-account"
                   name="account"
                   value={account}
@@ -59,8 +103,16 @@ export function LoginPage() {
                   placeholder="请输入教务账号"
                   autoComplete="username"
                   enterKeyHint="next"
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.account)}
+                  aria-describedby={fieldErrors.account ? "login-account-error" : undefined}
                 />
               </div>
+              {fieldErrors.account ? (
+                <p className={styles.fieldError} id="login-account-error">
+                  {fieldErrors.account}
+                </p>
+              ) : null}
             </div>
 
             <div className={styles.field}>
@@ -69,6 +121,7 @@ export function LoginPage() {
               </label>
               <div className={styles.inputSurface}>
                 <Input
+                  ref={passwordInputRef}
                   id="login-password"
                   name="password"
                   type="password"
@@ -77,8 +130,18 @@ export function LoginPage() {
                   placeholder="请输入教务密码"
                   autoComplete="current-password"
                   enterKeyHint="next"
+                  disabled={submitting}
+                  aria-invalid={Boolean(fieldErrors.password)}
+                  aria-describedby={
+                    fieldErrors.password ? "login-password-error" : undefined
+                  }
                 />
               </div>
+              {fieldErrors.password ? (
+                <p className={styles.fieldError} id="login-password-error">
+                  {fieldErrors.password}
+                </p>
+              ) : null}
             </div>
 
             <div className={styles.field}>
@@ -91,6 +154,7 @@ export function LoginPage() {
               <div className={styles.captchaRow}>
                 <div className={styles.inputSurface}>
                   <Input
+                    ref={captchaInputRef}
                     id="login-captcha"
                     name="captcha"
                     value={captcha}
@@ -100,6 +164,11 @@ export function LoginPage() {
                     autoCapitalize="off"
                     autoCorrect="off"
                     enterKeyHint="done"
+                    disabled={submitting}
+                    aria-invalid={Boolean(fieldErrors.captcha)}
+                    aria-describedby={
+                      fieldErrors.captcha ? "login-captcha-error" : undefined
+                    }
                   />
                 </div>
                 <button
@@ -108,7 +177,7 @@ export function LoginPage() {
                   aria-label={captchaButtonLabel}
                   aria-busy={isPreparing}
                   aria-live="polite"
-                  disabled={isPreparing}
+                  disabled={isBusy}
                   onClick={() => {
                     void refreshCaptcha();
                   }}
@@ -129,6 +198,11 @@ export function LoginPage() {
                   )}
                 </button>
               </div>
+              {fieldErrors.captcha ? (
+                <p className={styles.fieldError} id="login-captcha-error">
+                  {fieldErrors.captcha}
+                </p>
+              ) : null}
             </div>
 
             <div className={styles.feedback} aria-live="polite" aria-atomic="true">
@@ -148,6 +222,16 @@ export function LoginPage() {
                     重试加载
                   </button>
                 </div>
+              ) : submitErrorMessage ? (
+                <div
+                  className={`${styles.errorBanner} ${styles.errorBannerNoAction}`}
+                  role="alert"
+                >
+                  <span className={styles.errorMark} aria-hidden="true">
+                    !
+                  </span>
+                  <p>{submitErrorMessage}</p>
+                </div>
               ) : (
                 <span className={styles.srOnly} role="status">
                   {statusText}
@@ -160,8 +244,10 @@ export function LoginPage() {
               color="primary"
               size="large"
               className={styles.submitButton}
-              type="button"
-              disabled
+              type="submit"
+              loading={submitting}
+              loadingText="登录中..."
+              disabled={!isReady}
             >
               登录并获取课程
             </Button>
@@ -169,7 +255,7 @@ export function LoginPage() {
             <button
               className={styles.secondaryAction}
               type="button"
-              disabled={isPreparing}
+              disabled={isBusy}
               onClick={() => {
                 void recreateSession();
               }}
