@@ -15,6 +15,8 @@ export function LoginPage() {
     setPassword,
     setCaptcha,
     initialize,
+    refreshCaptcha,
+    recreateSession,
     retry,
   } = useLoginFlow();
 
@@ -24,33 +26,25 @@ export function LoginPage() {
 
   const isPreparing = status === "preparing";
   const isReady = status === "ready";
+  const isError = status === "error";
   const statusText = isPreparing ? "正在加载验证码" : isReady ? "验证码已加载" : "验证码加载失败";
+  const captchaButtonLabel = isPreparing
+    ? "正在加载验证码"
+    : isError
+      ? "重试加载验证码"
+      : "刷新验证码";
 
   return (
     <main className={styles.page}>
-      <div className={styles.backdropGlow} aria-hidden="true" />
-
       <div className={styles.shell}>
         <header className={styles.brandBar}>
-          <div className={styles.brand}>
-            <span className={styles.brandMark} aria-hidden="true">
-              评
-            </span>
-            <span className={styles.brandCopy}>
-              <strong>曲奇评教</strong>
-              <span>QFNU · 一键评教</span>
-            </span>
-          </div>
-          <span className={styles.brandTag}>教务登录</span>
+          <h1 className={styles.brandName}>曲奇评教助手</h1>
+          <p className={styles.supportStatement}>
+            本服务由微信公众号【曲奇味卷卷】提供技术支持
+          </p>
         </header>
 
-        <section className={styles.card} aria-labelledby="login-title">
-          <div className={styles.intro}>
-            <p className={styles.eyebrow}>COURSE EVALUATION</p>
-            <h1 id="login-title">登录教务账号</h1>
-            <p>输入教务账号、密码和验证码，开始课程评价</p>
-          </div>
-
+        <section className={styles.content} aria-label="教务登录表单">
           <form className={styles.form} onSubmit={(event) => event.preventDefault()} noValidate>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="login-account">
@@ -88,9 +82,12 @@ export function LoginPage() {
             </div>
 
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="login-captcha">
-                验证码
-              </label>
+              <div className={styles.fieldHeader}>
+                <label className={styles.label} htmlFor="login-captcha">
+                  验证码
+                </label>
+                <span className={styles.fieldHint}>点击图片刷新</span>
+              </div>
               <div className={styles.captchaRow}>
                 <div className={styles.inputSurface}>
                   <Input
@@ -105,11 +102,16 @@ export function LoginPage() {
                     enterKeyHint="done"
                   />
                 </div>
-                <div
+                <button
+                  type="button"
                   className={styles.captchaPreview}
-                  aria-label="登录验证码图片区域"
+                  aria-label={captchaButtonLabel}
                   aria-busy={isPreparing}
                   aria-live="polite"
+                  disabled={isPreparing}
+                  onClick={() => {
+                    void refreshCaptcha();
+                  }}
                 >
                   {isPreparing ? (
                     <span className={styles.captchaState}>
@@ -117,11 +119,15 @@ export function LoginPage() {
                       <span>加载中</span>
                     </span>
                   ) : captchaImage ? (
-                    <img className={styles.captchaImage} src={captchaImage} alt="登录验证码" />
+                    <img
+                      className={styles.captchaImage}
+                      src={captchaImage}
+                      alt="登录验证码"
+                    />
                   ) : (
-                    <span className={styles.captchaUnavailable}>暂不可用</span>
+                    <span className={styles.captchaUnavailable}>点击重试</span>
                   )}
-                </div>
+                </button>
               </div>
             </div>
 
@@ -159,15 +165,23 @@ export function LoginPage() {
             >
               登录并获取课程
             </Button>
+
+            <button
+              className={styles.secondaryAction}
+              type="button"
+              disabled={isPreparing}
+              onClick={() => {
+                void recreateSession();
+              }}
+            >
+              重新创建会话
+            </button>
           </form>
         </section>
 
-        <aside className={styles.officialNote}>
-          <span className={styles.noteMark} aria-hidden="true">
-            i
-          </span>
+        <footer className={styles.officialNote}>
           <p>本工具直接连接学校教务系统。提交评教前请核对评分，最终结果以教务系统为准。</p>
-        </aside>
+        </footer>
       </div>
     </main>
   );

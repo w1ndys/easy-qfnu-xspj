@@ -34,6 +34,12 @@ async function prepareCaptcha(): Promise<string> {
   return fetchCaptcha(newSessionId);
 }
 
+async function recreateSessionAndFetchCaptcha(): Promise<string> {
+  clearSessionId();
+  const newSessionId = await createSession();
+  return fetchCaptcha(newSessionId);
+}
+
 function describePreparationError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401 || error.status === 404) {
@@ -62,7 +68,7 @@ export function useLoginFlow() {
     };
   }, []);
 
-  const initialize = useCallback(async () => {
+  const runCaptchaOperation = useCallback(async (forceNewSession: boolean) => {
     if (requestInFlight.current) {
       return;
     }
@@ -77,7 +83,9 @@ export function useLoginFlow() {
     setCaptchaImage("");
 
     try {
-      const image = await prepareCaptcha();
+      const image = forceNewSession
+        ? await recreateSessionAndFetchCaptcha()
+        : await prepareCaptcha();
       if (generation !== requestGeneration.current) {
         return;
       }
@@ -96,6 +104,21 @@ export function useLoginFlow() {
     }
   }, []);
 
+  const initialize = useCallback(
+    () => runCaptchaOperation(false),
+    [runCaptchaOperation],
+  );
+
+  const refreshCaptcha = useCallback(
+    () => runCaptchaOperation(false),
+    [runCaptchaOperation],
+  );
+
+  const recreateSession = useCallback(
+    () => runCaptchaOperation(true),
+    [runCaptchaOperation],
+  );
+
   return {
     account,
     password,
@@ -107,6 +130,8 @@ export function useLoginFlow() {
     setPassword,
     setCaptcha,
     initialize,
+    refreshCaptcha,
+    recreateSession,
     retry: initialize,
   };
 }

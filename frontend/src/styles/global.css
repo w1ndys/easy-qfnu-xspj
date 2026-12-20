@@ -1,25 +1,24 @@
 :root {
   font-family:
-    "Avenir Next",
-    "PingFang SC",
-    "Microsoft YaHei",
     system-ui,
     -apple-system,
+    "PingFang SC",
+    "Microsoft YaHei",
     sans-serif;
   color: var(--color-text);
   background: var(--color-background);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --color-background: #f4f7fb;
+  --color-background: #fafafa;
   --color-surface: #ffffff;
-  --color-text: #162033;
-  --color-muted: #68758a;
-  --color-primary: #2457d6;
-  --color-primary-soft: #eaf0ff;
-  --color-success: #0b8f67;
-  --color-danger: #c93434;
-  --color-border: #dce4f0;
+  --color-text: #18181b;
+  --color-muted: #71717a;
+  --color-primary: #18181b;
+  --color-primary-soft: #f4f4f5;
+  --color-success: #15803d;
+  --color-danger: #dc2626;
+  --color-border: #e4e4e7;
 }
 
 * {

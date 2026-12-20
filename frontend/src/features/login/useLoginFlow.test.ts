@@ -48,4 +48,67 @@ describe("useLoginFlow", () => {
     expect(result.current.status).toBe("ready");
     expect(result.current.captchaImage).toBe("data:image/jpeg;base64,new");
   });
+
+  it("刷新验证码进行中再次触发时只发送一个验证码请求", async () => {
+    sessionMocks.getSessionId.mockReturnValue("session-existing");
+
+    let resolveCaptcha: (image: string) => void = () => undefined;
+    const pendingCaptcha = new Promise<string>((resolve) => {
+      resolveCaptcha = resolve;
+    });
+    sessionMocks.fetchCaptcha.mockReturnValue(pendingCaptcha);
+
+    const { result } = renderHook(() => useLoginFlow());
+    let firstRequest: Promise<void> = Promise.resolve();
+    let secondRequest: Promise<void> = Promise.resolve();
+
+    await act(async () => {
+      firstRequest = result.current.refreshCaptcha();
+      secondRequest = result.current.refreshCaptcha();
+    });
+
+    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe("preparing");
+
+    await act(async () => {
+      resolveCaptcha("data:image/jpeg;base64,refreshed");
+      await Promise.all([firstRequest, secondRequest]);
+    });
+
+    expect(result.current.status).toBe("ready");
+    expect(result.current.captchaImage).toBe("data:image/jpeg;base64,refreshed");
+  });
+
+  it("重新创建会话进行中再次触发时只创建一个新会话", async () => {
+    sessionMocks.getSessionId.mockReturnValue("session-old");
+
+    let resolveSession: (sessionId: string) => void = () => undefined;
+    const pendingSession = new Promise<string>((resolve) => {
+      resolveSession = resolve;
+    });
+    sessionMocks.createSession.mockReturnValue(pendingSession);
+    sessionMocks.fetchCaptcha.mockResolvedValue("data:image/jpeg;base64,recreated");
+
+    const { result } = renderHook(() => useLoginFlow());
+    let firstRequest: Promise<void> = Promise.resolve();
+    let secondRequest: Promise<void> = Promise.resolve();
+
+    await act(async () => {
+      firstRequest = result.current.recreateSession();
+      secondRequest = result.current.recreateSession();
+    });
+
+    expect(sessionMocks.clearSessionId).toHaveBeenCalledTimes(1);
+    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
+    expect(sessionMocks.fetchCaptcha).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSession("session-new");
+      await Promise.all([firstRequest, secondRequest]);
+    });
+
+    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledTimes(1);
+    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledWith("session-new");
+    expect(result.current.status).toBe("ready");
+  });
 });
