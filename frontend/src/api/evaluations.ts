@@ -28,6 +28,11 @@ export interface EvaluationDetail {
   total_score: number;
 }
 
+export interface EvaluationPresetResponse {
+  selections: Record<string, string>;
+  total_score: number;
+}
+
 export async function listEvaluations(): Promise<EvaluationSummary[]> {
   return authorizedRequest<EvaluationSummary[]>("/api/evaluations");
 }
@@ -37,5 +42,18 @@ export async function getEvaluationDetail(
 ): Promise<EvaluationDetail> {
   return authorizedRequest<EvaluationDetail>(
     `/api/evaluations/${encodeURIComponent(courseId)}`,
+  );
+}
+
+export async function applyEvaluationPreset(
+  courseId: string,
+  targetScore: number,
+): Promise<EvaluationPresetResponse> {
+  return authorizedRequest<EvaluationPresetResponse>(
+    `/api/evaluations/${encodeURIComponent(courseId)}/preset`,
+    {
+      method: "POST",
+      body: JSON.stringify({ target_score: targetScore }),
+    },
   );
 }

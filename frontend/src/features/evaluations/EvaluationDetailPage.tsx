@@ -4,12 +4,17 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { isAuthExpiredError } from "../../api/auth";
 import { clearAuthToken, getAuthToken } from "../../api/authToken";
 import {
+  applyEvaluationPreset,
   getEvaluationDetail,
   type EvaluationDetail,
   type EvaluationIndicator,
 } from "../../api/evaluations";
 import { SESSION_EXPIRED_NOTICE } from "../../app/routeState";
 import styles from "./EvaluationDetailPage.module.css";
+
+const PRESET_SCORES = [
+  100, 98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10,
+] as const;
 
 function roundScore(score: number): number {
   return Math.round((score + Number.EPSILON) * 100) / 100;
@@ -60,8 +65,13 @@ export function EvaluationDetailPage() {
   const [totalScore, setTotalScore] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [presetTarget, setPresetTarget] = useState<number | null>(null);
+  const [presetError, setPresetError] = useState("");
+  const [presetResult, setPresetResult] = useState("");
+  const [confirming100, setConfirming100] = useState(false);
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
+  const presetInteractionInFlight = useRef(false);
 
   const loadDetail = useCallback(async () => {
     if (requestInFlight.current) {
@@ -86,6 +96,10 @@ export function EvaluationDetailPage() {
     setTotalScore(0);
     setLoading(true);
     setErrorMessage("");
+    setPresetTarget(null);
+    setPresetError("");
+    setPresetResult("");
+    setConfirming100(false);
 
     try {
       const data = await getEvaluationDetail(courseId);
@@ -124,11 +138,12 @@ export function EvaluationDetailPage() {
     return () => {
       requestGeneration.current += 1;
       requestInFlight.current = false;
+      presetInteractionInFlight.current = false;
     };
   }, [loadDetail]);
 
   function handleOptionChange(indicatorId: string, optionId: string) {
-    if (!detail) {
+    if (!detail || presetInteractionInFlight.current || confirming100) {
       return;
     }
 
@@ -138,7 +153,105 @@ export function EvaluationDetailPage() {
     };
     setSelections(nextSelections);
     setTotalScore(calculateTotal(detail.indicators, nextSelections));
+    setPresetError("");
+    setPresetResult("");
   }
+
+  async function applyPreset(targetScore: number) {
+    if (!detail || !courseId || presetInteractionInFlight.current) {
+      return;
+    }
+
+    const generation = requestGeneration.current;
+    presetInteractionInFlight.current = true;
+
+    try {
+      setPresetTarget(targetScore);
+      setPresetError("");
+      setPresetResult("");
+
+      try {
+        const preset = await applyEvaluationPreset(courseId, targetScore);
+        if (generation !== requestGeneration.current) {
+          return;
+        }
+        setSelections(preset.selections);
+        setTotalScore(preset.total_score);
+        if (roundScore(preset.total_score) === targetScore) {
+          setPresetResult(`已应用 ${targetScore} 分预设`);
+        } else {
+          setPresetResult(
+            `目标 ${targetScore} 分，实际 ${formatScore(preset.total_score)} 分`,
+          );
+        }
+      } catch (error) {
+        if (generation !== requestGeneration.current) {
+          return;
+        }
+        if (isAuthExpiredError(error)) {
+          clearAuthToken();
+          navigate("/login", {
+            replace: true,
+            state: { notice: SESSION_EXPIRED_NOTICE },
+          });
+          return;
+        }
+        setPresetError(
+          error instanceof Error ? error.message : "应用分数预设失败，请稍后重试",
+        );
+      } finally {
+        if (generation === requestGeneration.current) {
+          setPresetTarget(null);
+        }
+      }
+    } finally {
+      if (generation === requestGeneration.current) {
+        presetInteractionInFlight.current = false;
+      }
+    }
+  }
+
+  function handlePresetClick(targetScore: number) {
+    if (
+      !detail ||
+      !courseId ||
+      presetInteractionInFlight.current ||
+      confirming100
+    ) {
+      return;
+    }
+    if (targetScore === 100) {
+      setConfirming100(true);
+      return;
+    }
+    void applyPreset(targetScore);
+  }
+
+  function cancel100Preset() {
+    setConfirming100(false);
+  }
+
+  function confirm100Preset() {
+    setConfirming100(false);
+    void applyPreset(100);
+  }
+
+  useEffect(() => {
+    if (!confirming100) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setConfirming100(false);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [confirming100]);
 
   return (
     <main className={styles.page} aria-busy={loading}>
@@ -192,6 +305,50 @@ export function EvaluationDetailPage() {
               </output>
             </section>
 
+            <section className={styles.presetSection} aria-label="分数预设">
+              <div
+                className={styles.presetRow}
+                aria-busy={presetTarget !== null}
+              >
+                {PRESET_SCORES.map((score) => (
+                  <button
+                    className={styles.presetButton}
+                    type="button"
+                    key={score}
+                    disabled={presetTarget !== null || confirming100}
+                    onClick={() => {
+                      handlePresetClick(score);
+                    }}
+                  >
+                    {score} 分
+                  </button>
+                ))}
+              </div>
+              {presetTarget !== null ? (
+                <p
+                  className={styles.presetFeedback}
+                  role="status"
+                  aria-live="polite"
+                >
+                  正在应用 {presetTarget} 分预设...
+                </p>
+              ) : null}
+              {presetError ? (
+                <p className={styles.presetError} role="alert">
+                  {presetError}
+                </p>
+              ) : null}
+              {presetTarget === null && presetResult ? (
+                <p
+                  className={styles.presetFeedback}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {presetResult}
+                </p>
+              ) : null}
+            </section>
+
             <div className={styles.indicatorList}>
               {detail.indicators.map((indicator, index) => (
                 <fieldset className={styles.indicator} key={indicator.id}>
@@ -209,6 +366,7 @@ export function EvaluationDetailPage() {
                           checked={
                             selections[indicator.id] === option.option_id
                           }
+                          disabled={presetTarget !== null || confirming100}
                           onChange={() => {
                             handleOptionChange(
                               indicator.id,
@@ -231,6 +389,45 @@ export function EvaluationDetailPage() {
           </>
         ) : null}
       </div>
+
+      {confirming100 ? (
+        <div className={styles.confirmBackdrop}>
+          <div
+            className={styles.confirmDialog}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="preset-100-confirm-title"
+            aria-describedby="preset-100-confirm-description"
+          >
+            <h2 className={styles.confirmTitle} id="preset-100-confirm-title">
+              应用 100 分预设？
+            </h2>
+            <p
+              className={styles.confirmDescription}
+              id="preset-100-confirm-description"
+            >
+              满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？
+            </p>
+            <div className={styles.confirmActions}>
+              <button
+                className={styles.confirmButton}
+                type="button"
+                autoFocus
+                onClick={cancel100Preset}
+              >
+                取消
+              </button>
+              <button
+                className={`${styles.confirmButton} ${styles.confirmButtonPrimary}`}
+                type="button"
+                onClick={confirm100Preset}
+              >
+                继续
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

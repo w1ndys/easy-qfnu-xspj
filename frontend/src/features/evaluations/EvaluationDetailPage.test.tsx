@@ -3,17 +3,24 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EvaluationDetail } from "../../api/evaluations";
+import type {
+  EvaluationDetail,
+  EvaluationPresetResponse,
+} from "../../api/evaluations";
 import { ApiError } from "../../api/http";
 import { EvaluationDetailPage } from "./EvaluationDetailPage";
 
 const evaluationMocks = vi.hoisted(() => ({
   getEvaluationDetail: vi.fn<(courseId: string) => Promise<EvaluationDetail>>(),
+  applyEvaluationPreset: vi.fn<
+    (courseId: string, targetScore: number) => Promise<EvaluationPresetResponse>
+  >(),
 }));
 const authMocks = vi.hoisted(() => ({
   isAuthExpiredError: vi.fn<(error: unknown) => boolean>(),
@@ -94,6 +101,10 @@ describe("EvaluationDetailPage", () => {
       (error) => error instanceof ApiError && error.status === 401,
     );
     evaluationMocks.getEvaluationDetail.mockResolvedValue(DETAIL);
+    evaluationMocks.applyEvaluationPreset.mockResolvedValue({
+      selections: { i1: "i1-a", i2: "i2-b" },
+      total_score: 17,
+    });
   });
 
   it("没有认证密钥时直接回到登录页且不请求详情", async () => {
@@ -264,6 +275,265 @@ describe("EvaluationDetailPage", () => {
     expect(
       screen.getByRole("region", { name: "当前总分" }),
     ).toHaveTextContent(/当前总分\s*8\.33\s*分/);
+  });
+
+  it("展示全部预设并把对应目标分数发送到后端", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.applyEvaluationPreset.mockImplementation(
+      async (_courseId, targetScore) => ({
+        selections: DETAIL.selections,
+        total_score: targetScore,
+      }),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+
+    for (const target of [100, 98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10]) {
+      expect(
+        screen.getByRole("button", { name: `${target} 分` }),
+      ).toBeInTheDocument();
+    }
+
+    for (const target of [98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10]) {
+      await user.click(screen.getByRole("button", { name: `${target} 分` }));
+      await waitFor(() => {
+        expect(evaluationMocks.applyEvaluationPreset).toHaveBeenLastCalledWith(
+          "course-1",
+          target,
+        );
+      });
+      expect(
+        await screen.findByText(`已应用 ${target} 分预设`),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("取消 100 分确认后不请求、不改变状态，且其他预设仍可继续使用", async () => {
+    const user = userEvent.setup();
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    const groups = screen.getAllByRole("group");
+    const beforeSelections = [
+      ...within(groups[0]).getAllByRole("radio"),
+      ...within(groups[1]).getAllByRole("radio"),
+    ].map((option) => (option as HTMLInputElement).checked);
+
+    await user.click(screen.getByRole("button", { name: "100 分" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "应用 100 分预设？",
+    });
+    expect(dialog).toHaveAccessibleDescription(
+      "满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(evaluationMocks.applyEvaluationPreset).not.toHaveBeenCalled();
+    const afterSelections = [
+      ...within(screen.getAllByRole("group")[0]).getAllByRole("radio"),
+      ...within(screen.getAllByRole("group")[1]).getAllByRole("radio"),
+    ].map((option) => (option as HTMLInputElement).checked);
+    expect(afterSelections).toEqual(beforeSelections);
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+    expect(screen.getByRole("button", { name: "100 分" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "98 分" }));
+    await waitFor(() => {
+      expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledWith(
+        "course-1",
+        98,
+      );
+    });
+    expect(await screen.findByText("目标 98 分，实际 17 分")).toBeInTheDocument();
+  });
+
+  it("确认 100 分预设后发起请求并采用后端结果", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.applyEvaluationPreset.mockResolvedValue({
+      selections: { i1: "i1-a", i2: "i2-a" },
+      total_score: 100,
+    });
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "100 分" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "应用 100 分预设？",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "继续" }));
+
+    await waitFor(() => {
+      expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledWith(
+        "course-1",
+        100,
+      );
+    });
+    expect(await screen.findByText("已应用 100 分预设")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*100\s*分/);
+  });
+
+  it("预设成功时整体替换选择，实际分数不同则同时展示目标与结果", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.applyEvaluationPreset.mockResolvedValue({
+      selections: { i1: "i1-a", i2: "i2-b" },
+      total_score: 17,
+    });
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "98 分" }));
+
+    expect(await screen.findByText("目标 98 分，实际 17 分")).toBeInTheDocument();
+    const groups = screen.getAllByRole("group");
+    expect(within(groups[0]).getAllByRole("radio")[0]).toBeChecked();
+    expect(within(groups[1]).getAllByRole("radio")[1]).toBeChecked();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*17\s*分/);
+
+    await user.click(within(groups[0]).getAllByRole("radio")[1]);
+    expect(screen.queryByText("目标 98 分，实际 17 分")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*15\s*分/);
+  });
+
+  it("预设请求进行中阻止重复预设和选项变更并显示进度", async () => {
+    const user = userEvent.setup();
+    let resolvePreset: (preset: EvaluationPresetResponse) => void = () =>
+      undefined;
+    evaluationMocks.applyEvaluationPreset.mockReturnValue(
+      new Promise<EvaluationPresetResponse>((resolve) => {
+        resolvePreset = resolve;
+      }),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    const presetButton = screen.getByRole("button", { name: "98 分" });
+    await user.click(presetButton);
+
+    expect(
+      await screen.findByText("正在应用 98 分预设..."),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("button", { name: /\d+ 分/ })
+        .every((button) => (button as HTMLButtonElement).disabled),
+    ).toBe(true);
+    expect(
+      screen.getAllByRole("radio").every((radio) => (radio as HTMLInputElement).disabled),
+    ).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+
+    fireEvent.click(presetButton);
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePreset({
+        selections: { i1: "i1-a", i2: "i2-b" },
+        total_score: 98,
+      });
+    });
+    expect(await screen.findByText("已应用 98 分预设")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "98 分" })).toBeEnabled();
+    expect(
+      screen.getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).disabled),
+    ).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*98\s*分/);
+  });
+
+  it("预设失败保留详情、选择和总分，重试后恢复", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.applyEvaluationPreset
+      .mockRejectedValueOnce(
+        new ApiError("教务系统暂时不可用，请稍后重试", 503),
+      )
+      .mockResolvedValueOnce({
+        selections: { i1: "i1-a", i2: "i2-b" },
+        total_score: 98,
+      });
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "98 分" }));
+
+    expect(
+      await screen.findByText("教务系统暂时不可用，请稍后重试"),
+    ).toBeInTheDocument();
+    const groups = screen.getAllByRole("group");
+    expect(within(groups[0]).getAllByRole("radio")[1]).toBeChecked();
+    expect(within(groups[1]).getAllByRole("radio")[0]).toBeChecked();
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*18\s*分/);
+    expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
+    expect(screen.getByRole("button", { name: "98 分" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "98 分" }));
+    expect(await screen.findByText("已应用 98 分预设")).toBeInTheDocument();
+    expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole("region", { name: "当前总分" }),
+    ).toHaveTextContent(/当前总分\s*98\s*分/);
+  });
+
+  it("预设返回 401 时清除 token 并携带过期提示回登录页", async () => {
+    const user = userEvent.setup();
+    evaluationMocks.applyEvaluationPreset.mockRejectedValue(
+      new ApiError("登录已过期，请重新登录", 401),
+    );
+
+    renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "80 分" }));
+
+    expect(await screen.findByText("登录页")).toBeInTheDocument();
+    expect(screen.getByTestId("login-notice")).toHaveTextContent(
+      "session-expired",
+    );
+    expect(sessionStorage.getItem("qfnu_auth_token")).toBeNull();
+  });
+
+  it("页面卸载后忽略迟到的预设响应", async () => {
+    const user = userEvent.setup();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let resolvePreset: (preset: EvaluationPresetResponse) => void = () =>
+      undefined;
+    evaluationMocks.applyEvaluationPreset.mockReturnValue(
+      new Promise<EvaluationPresetResponse>((resolve) => {
+        resolvePreset = resolve;
+      }),
+    );
+
+    const view = renderDetail();
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    await user.click(screen.getByRole("button", { name: "98 分" }));
+    await waitFor(() => {
+      expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledTimes(1);
+    });
+
+    view.unmount();
+    await act(async () => {
+      resolvePreset({
+        selections: { i1: "i1-a", i2: "i2-b" },
+        total_score: 98,
+      });
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("无效或缺失选择显示为未选，并只累计有效选择", async () => {

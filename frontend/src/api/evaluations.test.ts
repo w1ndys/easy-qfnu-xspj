@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getEvaluationDetail, listEvaluations } from "./evaluations";
+import {
+  applyEvaluationPreset,
+  getEvaluationDetail,
+  listEvaluations,
+} from "./evaluations";
 import { setAuthToken } from "./authToken";
 
 const fetchMock =
@@ -74,6 +78,31 @@ describe("evaluations API", () => {
     const options = fetchMock.mock.calls[0]?.[1];
     expect((options?.headers as Headers).get("Authorization")).toBe(
       "Bearer token-1",
+    );
+  });
+
+  it("携带 Bearer 和目标分数请求课程预设", async () => {
+    setAuthToken("token-1");
+    const preset = {
+      selections: { i1: "i1-b" },
+      total_score: 98,
+    };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(preset), { status: 200 }),
+    );
+
+    await expect(applyEvaluationPreset("课程/1", 98)).resolves.toEqual(preset);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/evaluations/%E8%AF%BE%E7%A8%8B%2F1/preset",
+    );
+    const options = fetchMock.mock.calls[0]?.[1];
+    expect(options?.method).toBe("POST");
+    expect(options?.body).toBe(JSON.stringify({ target_score: 98 }));
+    expect((options?.headers as Headers).get("Authorization")).toBe(
+      "Bearer token-1",
+    );
+    expect((options?.headers as Headers).get("Content-Type")).toBe(
+      "application/json",
     );
   });
 });
