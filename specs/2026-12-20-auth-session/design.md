@@ -130,7 +130,8 @@ ClientSession {
 保留此前稳定性修复，并把它放入新认证链路：
 
 - `JwClient._get_xspj_path` 和 `_get_xspj_list_response` 对只读 GET 补齐 `Referer`、`Upgrade-Insecure-Requests` 请求头。
-- `xspj_find.do` / `xspj_list.do` 返回 404、408、5xx、连接异常或超时时最多重试 2 次，间隔 0.25 秒和 0.5 秒；每次重试重新获取批次路径。
+- `xspj_find.do` / `xspj_list.do` 返回 404、408、5xx、连接异常或超时时最多重试 2 次，间隔 0.8 秒和 1.8 秒；每次重试重新获取批次路径。
+- 重试失败、登录提交失败、登录状态探测异常和最终 401/503 分类记录安全诊断日志，包含阶段、尝试次数、异常类型、上游状态码、响应类型及长度受限的脱敏响应摘要；摘要会替换敏感键值、长数字和长随机串，不记录 URL query、cookie、token、账号或密码。
 - 只有只读 GET 自动重试，`xspj_save.do` 等写请求不自动重试，避免重复提交。
 - 重试耗尽后通过 `_probe_login_status()` 区分教务登录失效和上游暂时不可用；探测请求本身失败按 503 处理，不误删有效的认证会话。
 
