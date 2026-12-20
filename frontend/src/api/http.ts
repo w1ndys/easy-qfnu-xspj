@@ -1,3 +1,5 @@
+import { clearAuthToken, getAuthToken } from "./authToken";
+
 const DEFAULT_NETWORK_ERROR = "网络连接失败，请检查网络后重试";
 const INVALID_RESPONSE_ERROR = "服务响应格式异常，请稍后重试";
 const REQUEST_TIMEOUT_ERROR = "请求超时，请稍后重试";
@@ -81,4 +83,27 @@ export async function request<T>(
   }
 
   return payload as T;
+}
+
+export async function authorizedRequest<T>(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<T> {
+  const token = getAuthToken();
+  if (token === "") {
+    throw new ApiError("登录已过期，请重新登录", 401);
+  }
+
+  const headers = new Headers(options.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+
+  try {
+    return await request<T>(url, { ...options, headers }, timeoutMs);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      clearAuthToken();
+    }
+    throw error;
+  }
 }

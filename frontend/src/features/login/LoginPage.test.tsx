@@ -1,26 +1,26 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
-import { AppRoutes } from "../../app/router";
 import { LoginPage } from "./LoginPage";
 
-const sessionMocks = vi.hoisted(() => ({
-  clearSessionId: vi.fn<() => void>(),
-  createSession: vi.fn<() => Promise<string>>(),
-  fetchCaptcha: vi.fn<(sessionId: string) => Promise<string>>(),
-  getSessionId: vi.fn<() => string>(),
-  isSessionExpiredError: vi.fn<(error: unknown) => boolean>(),
+const authMocks = vi.hoisted(() => ({
+  fetchLoginCaptcha: vi.fn<(loginId: string) => Promise<string>>(),
   login: vi.fn<
-    (
-      sessionId: string,
-      payload: { account: string; password: string; captcha: string },
-    ) => Promise<{ ok: boolean; message: string }>
+    (payload: {
+      login_id: string;
+      account: string;
+      password: string;
+      captcha: string;
+    }) => Promise<{ token: string; expires_at: string }>
+  >(),
+  startLoginSession: vi.fn<
+    () => Promise<{ login_id: string; image_base64: string }>
   >(),
 }));
 
-vi.mock("../../api/sessions", () => sessionMocks);
+vi.mock("../../api/auth", () => authMocks);
 
 const CAPTCHA_IMAGE = "data:image/jpeg;base64,captcha-image";
 const NEXT_CAPTCHA_IMAGE = "data:image/jpeg;base64,next-captcha-image";
@@ -36,111 +36,198 @@ function renderLoginPage() {
 function renderLoginFlow() {
   return render(
     <MemoryRouter initialEntries={["/login"]}>
-      <AppRoutes />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/evaluations" element={<div>评教课程入口</div>} />
+      </Routes>
     </MemoryRouter>,
   );
+}
+
+function renderLoginWithNotice() {
+  return render(
+    <MemoryRouter
+      initialEntries={[
+        { pathname: "/login", state: { notice: "session-expired" } },
+      ]}
+    >
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/evaluations" element={<div>评教课程入口</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByLabelText("教务账号"), "test-account");
+  await user.type(screen.getByLabelText("密码"), "test-password");
+  await user.type(screen.getByLabelText("验证码"), "ABCD");
 }
 
 describe("LoginPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    sessionMocks.isSessionExpiredError.mockImplementation(
-      (error) =>
-        error instanceof ApiError && (error.status === 401 || error.status === 404),
-    );
+    authMocks.startLoginSession.mockResolvedValue({
+      login_id: "login-1",
+      image_base64: CAPTCHA_IMAGE,
+    });
   });
 
-  it("没有会话时创建会话并显示验证码", async () => {
-    sessionMocks.getSessionId.mockReturnValue("");
-    sessionMocks.createSession.mockResolvedValue("session-new");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-
+  it("初始化创建待登录会话并显示验证码，不写入认证存储", async () => {
     renderLoginPage();
-
-    const captchaImage = await screen.findByAltText("登录验证码");
-    expect(captchaImage).toHaveAttribute("src", CAPTCHA_IMAGE);
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledWith("session-new");
-  });
-
-  it("已有会话时复用会话并只获取验证码", async () => {
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-
-    renderLoginPage();
-
-    await screen.findByAltText("登录验证码");
-    expect(sessionMocks.createSession).not.toHaveBeenCalled();
-    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledWith("session-existing");
-  });
-
-  it("已有会话失效时清除标识并自动创建一次新会话", async () => {
-    sessionMocks.getSessionId.mockReturnValue("session-stale");
-    sessionMocks.fetchCaptcha
-      .mockRejectedValueOnce(new ApiError("会话不存在或已过期", 404))
-      .mockResolvedValueOnce(CAPTCHA_IMAGE);
-    sessionMocks.createSession.mockResolvedValue("session-fresh");
-
-    renderLoginPage();
-
-    await screen.findByAltText("登录验证码");
-    expect(sessionMocks.clearSessionId).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-stale"],
-      ["session-fresh"],
-    ]);
-  });
-
-  it("新会话仍然失效时停止恢复并显示可重试错误", async () => {
-    sessionMocks.getSessionId.mockReturnValue("session-stale");
-    sessionMocks.fetchCaptcha.mockRejectedValue(
-      new ApiError("会话不存在或已过期", 404),
-    );
-    sessionMocks.createSession.mockResolvedValue("session-fresh");
-
-    renderLoginPage();
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("登录环境初始化失败，请稍后重试");
-    expect(screen.getByRole("button", { name: "重试加载" })).toBeInTheDocument();
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledTimes(2);
-  });
-
-  it("加载失败后点击重试可以恢复验证码", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId
-      .mockReturnValueOnce("")
-      .mockReturnValue("session-new");
-    sessionMocks.createSession.mockResolvedValue("session-new");
-    sessionMocks.fetchCaptcha
-      .mockRejectedValueOnce(new ApiError("网络连接失败，请检查网络后重试", null))
-      .mockResolvedValueOnce(CAPTCHA_IMAGE);
-
-    renderLoginPage();
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "网络连接失败，请检查网络后重试",
-    );
-    await user.click(screen.getByRole("button", { name: "重试加载" }));
 
     expect(await screen.findByAltText("登录验证码")).toHaveAttribute(
       "src",
       CAPTCHA_IMAGE,
     );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha).toHaveBeenCalledTimes(2);
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
+    expect(authMocks.fetchLoginCaptcha).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 
-  it("刷新验证码时保留账号密码并清空验证码", async () => {
+  it("刷新验证码使用当前 login_id 并保留账号密码", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
+    authMocks.fetchLoginCaptcha.mockResolvedValue(NEXT_CAPTCHA_IMAGE);
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
 
+    const accountInput = screen.getByLabelText("教务账号");
+    const passwordInput = screen.getByLabelText("密码");
+    const captchaInput = screen.getByLabelText("验证码");
+    await user.type(accountInput, "test-account");
+    await user.type(passwordInput, "test-password");
+    await user.type(captchaInput, "ABCD");
+    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
+
+    await waitFor(() => {
+      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
+        "src",
+        NEXT_CAPTCHA_IMAGE,
+      );
+    });
+    expect(authMocks.fetchLoginCaptcha).toHaveBeenCalledWith("login-1");
+    expect(accountInput).toHaveValue("test-account");
+    expect(passwordInput).toHaveValue("test-password");
+    expect(captchaInput).toHaveValue("");
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("重新创建会话会使用新的 login_id 并保留账号密码", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession
+      .mockResolvedValueOnce({ login_id: "login-1", image_base64: CAPTCHA_IMAGE })
+      .mockResolvedValueOnce({
+        login_id: "login-2",
+        image_base64: NEXT_CAPTCHA_IMAGE,
+      });
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+
+    const accountInput = screen.getByLabelText("教务账号");
+    const passwordInput = screen.getByLabelText("密码");
+    const captchaInput = screen.getByLabelText("验证码");
+    await user.type(accountInput, "test-account");
+    await user.type(passwordInput, "test-password");
+    await user.type(captchaInput, "ABCD");
+    await user.click(screen.getByRole("button", { name: "重新创建会话" }));
+
+    await waitFor(() => {
+      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
+        "src",
+        NEXT_CAPTCHA_IMAGE,
+      );
+    });
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(2);
+    expect(accountInput).toHaveValue("test-account");
+    expect(passwordInput).toHaveValue("test-password");
+    expect(captchaInput).toHaveValue("");
+  });
+
+  it("刷新验证码时 login_id 失效会自动重建一次", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession
+      .mockResolvedValueOnce({ login_id: "login-old", image_base64: CAPTCHA_IMAGE })
+      .mockResolvedValueOnce({
+        login_id: "login-new",
+        image_base64: NEXT_CAPTCHA_IMAGE,
+      });
+    authMocks.fetchLoginCaptcha.mockRejectedValueOnce(
+      new ApiError("登录会话不存在或已过期", 404),
+    );
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+
+    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
+
+    await waitFor(() => {
+      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
+        "src",
+        NEXT_CAPTCHA_IMAGE,
+      );
+    });
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("刷新验证码失败后保留账号密码并可重试", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession
+      .mockResolvedValueOnce({ login_id: "login-1", image_base64: CAPTCHA_IMAGE })
+      .mockResolvedValueOnce({
+        login_id: "login-2",
+        image_base64: NEXT_CAPTCHA_IMAGE,
+      });
+    authMocks.fetchLoginCaptcha.mockRejectedValueOnce(
+      new ApiError("网络连接失败，请检查网络后重试", null),
+    );
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+
+    const accountInput = screen.getByLabelText("教务账号");
+    const passwordInput = screen.getByLabelText("密码");
+    const captchaInput = screen.getByLabelText("验证码");
+    await user.type(accountInput, "test-account");
+    await user.type(passwordInput, "test-password");
+    await user.type(captchaInput, "ABCD");
+    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "网络连接失败，请检查网络后重试",
+    );
+    expect(accountInput).toHaveValue("test-account");
+    expect(passwordInput).toHaveValue("test-password");
+    expect(captchaInput).toHaveValue("");
+    expect(screen.queryByAltText("登录验证码")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "重试加载" }));
+
+    expect(await screen.findByAltText("登录验证码")).toHaveAttribute(
+      "src",
+      NEXT_CAPTCHA_IMAGE,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("初始化失败显示错误并可重新创建待登录会话", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession.mockRejectedValueOnce(
+      new ApiError("请求失败（503）", 503),
+    );
+    renderLoginPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "请求失败（503）",
+    );
+    await user.click(screen.getByRole("button", { name: "重试加载" }));
+
+    expect(await screen.findByAltText("登录验证码")).toBeInTheDocument();
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("展示全新表单、遮罩密码与正式版文案且不持久化输入", async () => {
+    const user = userEvent.setup();
     renderLoginPage();
     await screen.findByAltText("登录验证码");
 
@@ -158,172 +245,22 @@ describe("LoginPage", () => {
     const accountInput = screen.getByLabelText("教务账号");
     const passwordInput = screen.getByLabelText("密码");
     const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
-
-    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
-
-    await waitFor(() => {
-      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
-        "src",
-        NEXT_CAPTCHA_IMAGE,
-      );
-    });
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("");
-    expect(sessionMocks.createSession).not.toHaveBeenCalled();
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-existing"],
-      ["session-existing"],
-    ]);
-  });
-
-  it("重新创建会话时保留账号密码并清空验证码", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
-    sessionMocks.createSession.mockResolvedValue("session-recreated");
-
-    renderLoginPage();
-    await screen.findByAltText("登录验证码");
-
-    const accountInput = screen.getByLabelText("教务账号");
-    const passwordInput = screen.getByLabelText("密码");
-    const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
-
-    await user.click(screen.getByRole("button", { name: "重新创建会话" }));
-
-    await waitFor(() => {
-      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
-        "src",
-        NEXT_CAPTCHA_IMAGE,
-      );
-    });
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("");
-    expect(sessionMocks.clearSessionId).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-existing"],
-      ["session-recreated"],
-    ]);
-  });
-
-  it("刷新验证码时会话失效则自动恢复一次", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-stale");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockRejectedValueOnce(new ApiError("会话不存在或已过期", 404))
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
-    sessionMocks.createSession.mockResolvedValue("session-recovered");
-
-    renderLoginPage();
-    await screen.findByAltText("登录验证码");
-
-    await user.type(screen.getByLabelText("教务账号"), "test-account");
-    await user.type(screen.getByLabelText("密码"), "test-password");
-    await user.type(screen.getByLabelText("验证码"), "ABCD");
-    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
-
-    await waitFor(() => {
-      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
-        "src",
-        NEXT_CAPTCHA_IMAGE,
-      );
-    });
-    expect(screen.getByLabelText("教务账号")).toHaveValue("test-account");
-    expect(screen.getByLabelText("密码")).toHaveValue("test-password");
-    expect(screen.getByLabelText("验证码")).toHaveValue("");
-    expect(sessionMocks.clearSessionId).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-stale"],
-      ["session-stale"],
-      ["session-recovered"],
-    ]);
-  });
-
-  it("刷新失败时清空验证码、保留账号密码并允许重试", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockRejectedValueOnce(new ApiError("网络连接失败，请检查网络后重试", null))
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
-
-    renderLoginPage();
-    await screen.findByAltText("登录验证码");
-
-    const accountInput = screen.getByLabelText("教务账号");
-    const passwordInput = screen.getByLabelText("密码");
-    const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
-    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "网络连接失败，请检查网络后重试",
-    );
-    expect(screen.queryByAltText("登录验证码")).not.toBeInTheDocument();
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("");
-    expect(
-      screen.getByRole("button", { name: "重试加载验证码" }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "重试加载" }));
-
-    expect(await screen.findByAltText("登录验证码")).toHaveAttribute(
-      "src",
-      NEXT_CAPTCHA_IMAGE,
-    );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-  });
-
-  it("展示全新表单、遮罩密码与正式版文案且不持久化输入", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-
-    renderLoginPage();
-    await screen.findByAltText("登录验证码");
-
-    const accountInput = screen.getByLabelText("教务账号");
-    const passwordInput = screen.getByLabelText("密码");
-    const captchaInput = screen.getByLabelText("验证码");
-
     expect(passwordInput).toHaveAttribute("type", "password");
+
     await user.type(accountInput, "test-account");
     await user.type(passwordInput, "test-password");
     await user.type(captchaInput, "ABCD");
-
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("ABCD");
     expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
     expect(screen.getByText(/最终结果以教务系统为准/)).toBeInTheDocument();
     expect(screen.queryByText("换一张")).not.toBeInTheDocument();
-    expect(screen.queryByText(/临时版本|页面不美观|会自动休眠/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/临时版本|页面不美观|会自动休眠/),
+    ).not.toBeInTheDocument();
   });
 
   it("必填项缺失时显示具体错误并聚焦首个缺失字段", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
@@ -332,98 +269,54 @@ describe("LoginPage", () => {
     expect(screen.getByText("请输入教务账号")).toBeInTheDocument();
     expect(screen.getByText("请输入密码")).toBeInTheDocument();
     expect(screen.getByText("请输入验证码")).toBeInTheDocument();
-    expect(sessionMocks.login).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("教务账号")).toHaveAttribute("aria-invalid", "true");
+    expect(authMocks.login).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("教务账号")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     expect(screen.getByLabelText("教务账号")).toHaveAttribute(
       "aria-describedby",
       "login-account-error",
-    );
-    expect(screen.getByLabelText("密码")).toHaveAttribute(
-      "aria-describedby",
-      "login-password-error",
-    );
-    expect(screen.getByLabelText("验证码")).toHaveAttribute(
-      "aria-describedby",
-      "login-captcha-error",
     );
     await waitFor(() => {
       expect(screen.getByLabelText("教务账号")).toHaveFocus();
     });
   });
 
-  it("登录成功后进入占位页且不展示虚构评教数据", async () => {
+  it("登录成功后携带 login_id 并进入评教课程入口", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-    sessionMocks.login.mockResolvedValue({ ok: true, message: "登录成功" });
-
+    authMocks.login.mockResolvedValue({
+      token: "token-1",
+      expires_at: "2026-12-20T10:00:00Z",
+    });
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
-    await user.type(screen.getByLabelText("教务账号"), "test-account");
-    await user.type(screen.getByLabelText("密码"), "test-password");
-    await user.type(screen.getByLabelText("验证码"), "ABCD");
+    await fillValidForm(user);
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "登录成功" }),
-    ).toBeInTheDocument();
-    expect(sessionMocks.login).toHaveBeenCalledWith("session-existing", {
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
+    expect(authMocks.login).toHaveBeenCalledWith({
+      login_id: "login-1",
       account: "test-account",
       password: "test-password",
       captcha: "ABCD",
     });
-    expect(
-      screen.getByText("课程列表将在下一阶段接入，本阶段用于验收登录和会话恢复流程。"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "返回登录" })).toBeInTheDocument();
-    expect(screen.queryByText("授课教师")).not.toBeInTheDocument();
-    expect(screen.queryByText("暂无评教课程")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "返回登录" }));
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "曲奇评教助手" }),
-    ).toBeInTheDocument();
   });
 
-  it("登录响应未确认成功时停留在登录页并显示错误", async () => {
+  it("登录 400 拒绝时刷新当前登录会话验证码并保留账号密码", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-    sessionMocks.login.mockResolvedValue({ ok: false, message: "登录未完成" });
-
-    renderLoginFlow();
-    await screen.findByAltText("登录验证码");
-
-    await user.type(screen.getByLabelText("教务账号"), "test-account");
-    await user.type(screen.getByLabelText("密码"), "test-password");
-    await user.type(screen.getByLabelText("验证码"), "ABCD");
-    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("登录未完成");
-    expect(screen.getByLabelText("教务账号")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("后端拒绝登录时显示错误、刷新验证码并保留账号密码", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
-    sessionMocks.login.mockRejectedValue(new ApiError("验证码错误，请刷新后重试", 400));
-
+    authMocks.login.mockRejectedValue(
+      new ApiError("验证码错误，请刷新后重试", 400),
+    );
+    authMocks.fetchLoginCaptcha.mockResolvedValue(NEXT_CAPTCHA_IMAGE);
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
     const accountInput = screen.getByLabelText("教务账号");
     const passwordInput = screen.getByLabelText("密码");
     const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
+    await fillValidForm(user);
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -438,67 +331,50 @@ describe("LoginPage", () => {
     expect(accountInput).toHaveValue("test-account");
     expect(passwordInput).toHaveValue("test-password");
     expect(captchaInput).toHaveValue("");
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-existing"],
-      ["session-existing"],
-    ]);
-    expect(sessionMocks.createSession).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("button", { name: "登录并获取课程" }),
-    ).toBeEnabled();
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
-    ).not.toBeInTheDocument();
+    expect(authMocks.fetchLoginCaptcha).toHaveBeenCalledWith("login-1");
+    expect(authMocks.login).toHaveBeenCalledTimes(1);
   });
 
-  it("拒绝登录后刷新验证码失败时显示两个错误和重试入口", async () => {
+  it("登录 400 后刷新验证码失败时同时显示错误与重试入口", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockRejectedValueOnce(new ApiError("请求超时，请稍后重试", null));
-    sessionMocks.login.mockRejectedValue(new ApiError("验证码错误，请刷新后重试", 400));
-
+    authMocks.login.mockRejectedValue(
+      new ApiError("验证码错误，请刷新后重试", 400),
+    );
+    authMocks.fetchLoginCaptcha.mockRejectedValue(
+      new ApiError("请求超时，请稍后重试", null),
+    );
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
-    const accountInput = screen.getByLabelText("教务账号");
-    const passwordInput = screen.getByLabelText("密码");
-    const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
+    await fillValidForm(user);
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
     await waitFor(() => {
       expect(screen.getByText("验证码错误，请刷新后重试")).toBeInTheDocument();
       expect(screen.getByText("请求超时，请稍后重试")).toBeInTheDocument();
     });
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("");
     expect(screen.queryByAltText("登录验证码")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试加载" })).toBeInTheDocument();
   });
 
-  it("登录时会话失效则重建会话、刷新验证码并保留账号密码", async () => {
+  it("登录时 login_id 失效会重建待登录会话并保留账号密码", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-stale");
-    sessionMocks.fetchCaptcha
-      .mockResolvedValueOnce(CAPTCHA_IMAGE)
-      .mockResolvedValueOnce(NEXT_CAPTCHA_IMAGE);
-    sessionMocks.createSession.mockResolvedValue("session-recovered");
-    sessionMocks.login.mockRejectedValue(new ApiError("会话不存在或已过期", 404));
-
+    authMocks.startLoginSession
+      .mockResolvedValueOnce({ login_id: "login-old", image_base64: CAPTCHA_IMAGE })
+      .mockResolvedValueOnce({
+        login_id: "login-new",
+        image_base64: NEXT_CAPTCHA_IMAGE,
+      });
+    authMocks.login.mockRejectedValue(
+      new ApiError("登录会话不存在或已过期", 404),
+    );
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
     const accountInput = screen.getByLabelText("教务账号");
     const passwordInput = screen.getByLabelText("密码");
     const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
+    await fillValidForm(user);
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
     expect(
@@ -513,93 +389,54 @@ describe("LoginPage", () => {
     expect(accountInput).toHaveValue("test-account");
     expect(passwordInput).toHaveValue("test-password");
     expect(captchaInput).toHaveValue("");
-    expect(sessionMocks.clearSessionId).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.createSession).toHaveBeenCalledTimes(1);
-    expect(sessionMocks.fetchCaptcha.mock.calls).toEqual([
-      ["session-stale"],
-      ["session-recovered"],
-    ]);
-    expect(sessionMocks.login).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
-    ).not.toBeInTheDocument();
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(2);
+    expect(authMocks.login).toHaveBeenCalledTimes(1);
   });
 
-  it("登录网络失败时保留表单和验证码并允许重试", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-    sessionMocks.login.mockRejectedValue(
-      new ApiError("网络连接失败，请检查网络后重试", null),
-    );
+  it.each([
+    ["网络连接失败，请检查网络后重试", null],
+    ["请求失败（503）", 503],
+  ])(
+    "登录请求失败（%s）时保留表单和验证码并允许重试",
+    async (message, status) => {
+      const user = userEvent.setup();
+      authMocks.login.mockRejectedValue(new ApiError(message, status));
+      renderLoginFlow();
+      await screen.findByAltText("登录验证码");
 
-    renderLoginFlow();
-    await screen.findByAltText("登录验证码");
+      const accountInput = screen.getByLabelText("教务账号");
+      const passwordInput = screen.getByLabelText("密码");
+      const captchaInput = screen.getByLabelText("验证码");
+      await fillValidForm(user);
+      await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
-    const accountInput = screen.getByLabelText("教务账号");
-    const passwordInput = screen.getByLabelText("密码");
-    const captchaInput = screen.getByLabelText("验证码");
-    await user.type(accountInput, "test-account");
-    await user.type(passwordInput, "test-password");
-    await user.type(captchaInput, "ABCD");
-    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "网络连接失败，请检查网络后重试",
-    );
-    expect(accountInput).toHaveValue("test-account");
-    expect(passwordInput).toHaveValue("test-password");
-    expect(captchaInput).toHaveValue("ABCD");
-    expect(screen.getByAltText("登录验证码")).toHaveAttribute("src", CAPTCHA_IMAGE);
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "登录并获取课程" }),
-    ).toBeEnabled();
-  });
-
-  it("登录服务异常时保留表单且不显示成功状态", async () => {
-    const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-    sessionMocks.login.mockRejectedValue(new ApiError("请求失败（502）", 502));
-
-    renderLoginFlow();
-    await screen.findByAltText("登录验证码");
-
-    await user.type(screen.getByLabelText("教务账号"), "test-account");
-    await user.type(screen.getByLabelText("密码"), "test-password");
-    await user.type(screen.getByLabelText("验证码"), "ABCD");
-    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("请求失败（502）");
-    expect(screen.getByLabelText("教务账号")).toHaveValue("test-account");
-    expect(screen.getByLabelText("密码")).toHaveValue("test-password");
-    expect(screen.getByLabelText("验证码")).toHaveValue("ABCD");
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
-    ).not.toBeInTheDocument();
-  });
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+      expect(accountInput).toHaveValue("test-account");
+      expect(passwordInput).toHaveValue("test-password");
+      expect(captchaInput).toHaveValue("ABCD");
+      expect(screen.getByAltText("登录验证码")).toHaveAttribute(
+        "src",
+        CAPTCHA_IMAGE,
+      );
+      expect(
+        screen.getByRole("button", { name: "登录并获取课程" }),
+      ).toBeEnabled();
+    },
+  );
 
   it("登录提交期间显示加载状态并禁用重复操作", async () => {
     const user = userEvent.setup();
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-
-    let resolveLogin: (result: { ok: boolean; message: string }) => void = () => undefined;
-    sessionMocks.login.mockReturnValue(
-      new Promise<{ ok: boolean; message: string }>((resolve) => {
+    let resolveLogin: (value: { token: string; expires_at: string }) => void =
+      () => undefined;
+    authMocks.login.mockReturnValue(
+      new Promise((resolve) => {
         resolveLogin = resolve;
       }),
     );
-
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
-    await user.type(screen.getByLabelText("教务账号"), "test-account");
-    await user.type(screen.getByLabelText("密码"), "test-password");
-    await user.type(screen.getByLabelText("验证码"), "ABCD");
+    await fillValidForm(user);
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
 
     expect(
@@ -609,11 +446,12 @@ describe("LoginPage", () => {
     expect(screen.getByRole("button", { name: "重新创建会话" })).toBeDisabled();
 
     await act(async () => {
-      resolveLogin({ ok: true, message: "登录成功" });
+      resolveLogin({
+        token: "token-1",
+        expires_at: "2026-12-20T10:00:00Z",
+      });
     });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "登录成功" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
   });
 
   it("登录流程不将账号、密码和验证码输出到控制台", async () => {
@@ -621,10 +459,10 @@ describe("LoginPage", () => {
     const consoleSpies = (
       ["log", "info", "warn", "error"] as const
     ).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
-    sessionMocks.login.mockResolvedValue({ ok: true, message: "登录成功" });
-
+    authMocks.login.mockResolvedValue({
+      token: "token-1",
+      expires_at: "2026-12-20T10:00:00Z",
+    });
     renderLoginFlow();
     await screen.findByAltText("登录验证码");
 
@@ -632,7 +470,7 @@ describe("LoginPage", () => {
     await user.type(screen.getByLabelText("密码"), "private-password");
     await user.type(screen.getByLabelText("验证码"), "PRIVATE");
     await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
-    await screen.findByRole("heading", { level: 1, name: "登录成功" });
+    await screen.findByText("评教课程入口");
 
     const consoleOutput = consoleSpies
       .flatMap((spy) => spy.mock.calls.flat())
@@ -642,23 +480,76 @@ describe("LoginPage", () => {
     expect(consoleOutput).not.toContain("private-password");
     expect(consoleOutput).not.toContain("PRIVATE");
     expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
   });
 
-  it("无成功导航状态直接访问占位页时回到登录页", async () => {
-    sessionMocks.getSessionId.mockReturnValue("session-existing");
-    sessionMocks.fetchCaptcha.mockResolvedValue(CAPTCHA_IMAGE);
+  it("登录过期路由状态显示页面内提示且在初始化后保留", async () => {
+    renderLoginWithNotice();
 
-    render(
-      <MemoryRouter initialEntries={["/evaluations"]}>
-        <AppRoutes />
-      </MemoryRouter>,
+    expect(await screen.findByAltText("登录验证码")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "登录已过期，请重新登录",
     );
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
+  });
 
+  it("刷新验证码时清除登录过期提示且不重新初始化待登录会话", async () => {
+    const user = userEvent.setup();
+    authMocks.fetchLoginCaptcha.mockResolvedValue(NEXT_CAPTCHA_IMAGE);
+    renderLoginWithNotice();
+    await screen.findByAltText("登录验证码");
+    expect(screen.getByText("登录已过期，请重新登录")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "刷新验证码" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("登录已过期，请重新登录"),
+      ).not.toBeInTheDocument();
+    });
+    expect(authMocks.fetchLoginCaptcha).toHaveBeenCalledTimes(1);
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("重新创建会话时清除登录过期提示", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession
+      .mockResolvedValueOnce({ login_id: "login-1", image_base64: CAPTCHA_IMAGE })
+      .mockResolvedValueOnce({
+        login_id: "login-2",
+        image_base64: NEXT_CAPTCHA_IMAGE,
+      });
+    renderLoginWithNotice();
+    await screen.findByAltText("登录验证码");
+    expect(screen.getByText("登录已过期，请重新登录")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "重新创建会话" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("登录已过期，请重新登录"),
+      ).not.toBeInTheDocument();
+    });
+    expect(authMocks.startLoginSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("提交登录时清除登录过期提示并继续登录流程", async () => {
+    const user = userEvent.setup();
+    authMocks.login.mockResolvedValue({
+      token: "token-1",
+      expires_at: "2026-12-20T10:00:00Z",
+    });
+    renderLoginWithNotice();
+    await screen.findByAltText("登录验证码");
+    expect(screen.getByText("登录已过期，请重新登录")).toBeInTheDocument();
+
+    await fillValidForm(user);
+    await user.click(screen.getByRole("button", { name: "登录并获取课程" }));
+
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "曲奇评教助手" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "登录成功" }),
+      screen.queryByText("登录已过期，请重新登录"),
     ).not.toBeInTheDocument();
+    expect(authMocks.login).toHaveBeenCalledTimes(1);
   });
 });

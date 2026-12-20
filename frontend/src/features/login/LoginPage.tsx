@@ -1,11 +1,16 @@
 import { useEffect, useRef, type FormEvent } from "react";
 import { Button, SpinLoading } from "antd-mobile";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  SESSION_EXPIRED_NOTICE,
+  type LoginRouteState,
+} from "../../app/routeState";
 import styles from "./LoginPage.module.css";
 import { useLoginFlow } from "./useLoginFlow";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const accountInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const captchaInputRef = useRef<HTMLInputElement>(null);
@@ -43,6 +48,15 @@ export function LoginPage() {
     }
   }, [fieldErrors]);
 
+  const routeState = location.state as LoginRouteState | null;
+  const showSessionExpiredNotice = routeState?.notice === SESSION_EXPIRED_NOTICE;
+
+  function clearSessionExpiredNotice() {
+    if (showSessionExpiredNotice) {
+      navigate("/login", { replace: true, state: null });
+    }
+  }
+
   const isPreparing = status === "preparing";
   const isReady = status === "ready";
   const isError = status === "error";
@@ -62,12 +76,10 @@ export function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    clearSessionExpiredNotice();
     const succeeded = await submitLogin();
     if (succeeded) {
-      navigate("/evaluations", {
-        replace: true,
-        state: { loginSucceeded: true },
-      });
+      navigate("/evaluations", { replace: true });
     }
   }
 
@@ -82,6 +94,11 @@ export function LoginPage() {
         </header>
 
         <section className={styles.content} aria-label="教务登录表单">
+          {showSessionExpiredNotice ? (
+            <p className={styles.sessionNotice} role="alert">
+              登录已过期，请重新登录
+            </p>
+          ) : null}
           <form
             className={styles.form}
             onSubmit={(event) => {
@@ -183,6 +200,7 @@ export function LoginPage() {
                   aria-live="polite"
                   disabled={isBusy}
                   onClick={() => {
+                    clearSessionExpiredNotice();
                     void refreshCaptcha();
                   }}
                 >
@@ -263,6 +281,7 @@ export function LoginPage() {
               type="button"
               disabled={isBusy}
               onClick={() => {
+                clearSessionExpiredNotice();
                 void recreateSession();
               }}
             >

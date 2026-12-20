@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchLoginCaptcha, login, startLoginSession } from "../../api/auth";
 import { ApiError } from "../../api/http";
-import {
-  clearSessionId,
-  createSession,
-  fetchCaptcha,
-  getSessionId,
-  isSessionExpiredError,
-  login,
-} from "../../api/sessions";
 
 export type LoginPreparationStatus = "preparing" | "ready" | "error";
 
@@ -17,34 +10,37 @@ export interface LoginFieldErrors {
   captcha?: string;
 }
 
-async function fetchCaptchaForExistingSession(sessionId: string): Promise<string> {
-  try {
-    return await fetchCaptcha(sessionId);
-  } catch (error) {
-    if (!isSessionExpiredError(error)) {
-      throw error;
+interface PreparedCaptcha {
+  loginId: string;
+  image: string;
+}
+
+function isPendingLoginExpired(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 404);
+}
+
+async function loadPendingCaptcha(
+  loginId: string,
+  forceNew: boolean,
+): Promise<PreparedCaptcha> {
+  if (!forceNew && loginId !== "") {
+    try {
+      return {
+        loginId,
+        image: await fetchLoginCaptcha(loginId),
+      };
+    } catch (error) {
+      if (!isPendingLoginExpired(error)) {
+        throw error;
+      }
     }
-
-    clearSessionId();
-    const replacementSessionId = await createSession();
-    return fetchCaptcha(replacementSessionId);
-  }
-}
-
-async function prepareCaptcha(): Promise<string> {
-  const currentSessionId = getSessionId();
-  if (currentSessionId !== "") {
-    return fetchCaptchaForExistingSession(currentSessionId);
   }
 
-  const newSessionId = await createSession();
-  return fetchCaptcha(newSessionId);
-}
-
-async function recreateSessionAndFetchCaptcha(): Promise<string> {
-  clearSessionId();
-  const newSessionId = await createSession();
-  return fetchCaptcha(newSessionId);
+  const created = await startLoginSession();
+  return {
+    loginId: created.login_id,
+    image: created.image_base64,
+  };
 }
 
 function describePreparationError(error: unknown): string {
@@ -96,6 +92,7 @@ export function useLoginFlow() {
   const [submitting, setSubmitting] = useState(false);
   const [submitErrorMessage, setSubmitErrorMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
+  const loginIdRef = useRef("");
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
 
@@ -123,18 +120,21 @@ export function useLoginFlow() {
     setCaptchaImage("");
 
     try {
-      const image = forceNewSession
-        ? await recreateSessionAndFetchCaptcha()
-        : await prepareCaptcha();
+      const prepared = await loadPendingCaptcha(
+        loginIdRef.current,
+        forceNewSession,
+      );
       if (generation !== requestGeneration.current) {
         return;
       }
-      setCaptchaImage(image);
+      loginIdRef.current = prepared.loginId;
+      setCaptchaImage(prepared.image);
       setStatus("ready");
     } catch (error) {
       if (generation !== requestGeneration.current) {
         return;
       }
+      loginIdRef.current = "";
       setStatus("error");
       setErrorMessage(describePreparationError(error));
     } finally {
@@ -145,7 +145,7 @@ export function useLoginFlow() {
   }, []);
 
   const initialize = useCallback(
-    () => runCaptchaOperation(false),
+    () => runCaptchaOperation(true),
     [runCaptchaOperation],
   );
 
@@ -171,49 +171,48 @@ export function useLoginFlow() {
       return false;
     }
 
-    if (status !== "ready" || captchaImage === "") {
+    if (status !== "ready" || captchaImage === "" || loginIdRef.current === "") {
       setSubmitErrorMessage("请先获取验证码后再登录");
       return false;
     }
 
-    const sessionId = getSessionId();
-    if (sessionId === "") {
-      setSubmitErrorMessage("登录会话不存在，请重新加载验证码");
-      return false;
-    }
-
+    const loginId = loginIdRef.current;
     requestInFlight.current = true;
     requestGeneration.current += 1;
     const generation = requestGeneration.current;
     setSubmitting(true);
 
     try {
-      const response = await login(sessionId, { account, password, captcha });
+      await login({
+        login_id: loginId,
+        account,
+        password,
+        captcha,
+      });
       if (generation !== requestGeneration.current) {
         return false;
       }
-      if (response.ok) {
-        return true;
-      }
-      setSubmitErrorMessage(response.message || "登录失败，请稍后重试");
-      return false;
+      loginIdRef.current = "";
+      return true;
     } catch (error) {
       if (generation !== requestGeneration.current) {
         return false;
       }
 
-      if (isSessionExpiredError(error)) {
+      if (isPendingLoginExpired(error)) {
         setSubmitErrorMessage("登录会话已过期，已重新创建，请重新输入验证码");
         setCaptcha("");
         setCaptchaImage("");
         setErrorMessage("");
         setStatus("preparing");
+        loginIdRef.current = "";
         try {
-          const image = await recreateSessionAndFetchCaptcha();
+          const created = await loadPendingCaptcha("", true);
           if (generation !== requestGeneration.current) {
             return false;
           }
-          setCaptchaImage(image);
+          loginIdRef.current = created.loginId;
+          setCaptchaImage(created.image);
           setStatus("ready");
         } catch (refreshError) {
           if (generation !== requestGeneration.current) {
@@ -232,11 +231,12 @@ export function useLoginFlow() {
         setErrorMessage("");
         setStatus("preparing");
         try {
-          const image = await fetchCaptchaForExistingSession(sessionId);
+          const prepared = await loadPendingCaptcha(loginId, false);
           if (generation !== requestGeneration.current) {
             return false;
           }
-          setCaptchaImage(image);
+          loginIdRef.current = prepared.loginId;
+          setCaptchaImage(prepared.image);
           setStatus("ready");
         } catch (refreshError) {
           if (generation !== requestGeneration.current) {

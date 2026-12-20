@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, request } from "./http";
+import { authorizedRequest, ApiError, request } from "./http";
+import { getAuthToken, setAuthToken } from "./authToken";
 
 const fetchMock =
   vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -29,7 +30,7 @@ describe("request", () => {
     installFetchMock();
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
 
-    await request("/api/sessions", { method: "POST", body: "{}" });
+    await request("/api/request-test", { method: "POST", body: "{}" });
 
     const options = fetchMock.mock.calls[0]?.[1];
     expect(options?.headers).toBeInstanceOf(Headers);
@@ -102,5 +103,47 @@ describe("request", () => {
       status: null,
       message: "请求超时，请稍后重试",
     });
+  });
+
+  it("没有认证密钥时 authorizedRequest 直接抛出 401 且不请求网络", async () => {
+    installFetchMock();
+
+    await expect(authorizedRequest("/api/evaluations")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      message: "登录已过期，请重新登录",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("authorizedRequest 为请求附加 Bearer token", async () => {
+    installFetchMock();
+    setAuthToken("token-1");
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify([]), { status: 200 }),
+    );
+
+    await authorizedRequest("/api/evaluations");
+
+    const options = fetchMock.mock.calls[0]?.[1];
+    expect((options?.headers as Headers).get("Authorization")).toBe(
+      "Bearer token-1",
+    );
+  });
+
+  it("受保护请求返回 401 时清除认证密钥", async () => {
+    installFetchMock();
+    setAuthToken("token-1");
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "登录已过期，请重新登录" }), {
+        status: 401,
+      }),
+    );
+
+    await expect(authorizedRequest("/api/evaluations")).rejects.toMatchObject({
+      status: 401,
+      message: "登录已过期，请重新登录",
+    });
+    expect(getAuthToken()).toBe("");
   });
 });

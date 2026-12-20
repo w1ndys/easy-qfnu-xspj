@@ -1,0 +1,261 @@
+.page {
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.shell {
+  width: 100%;
+  max-width: 420px;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+}
+
+.brandBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: clamp(36px, 8vh, 56px);
+}
+
+.brandName {
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+.logoutButton {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.logoutButton:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.logoutButton:disabled {
+  color: #a1a1aa;
+  cursor: wait;
+}
+
+.titleRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.kicker {
+  margin: 0 0 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.pageTitle {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 24px;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.refreshButton {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 0 6px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.refreshButton:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.refreshButton:disabled {
+  color: #a1a1aa;
+  cursor: wait;
+}
+
+.courseList {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  list-style: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.inlineError {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.inlineError p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.retryButton {
+  flex: none;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.retryButton:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.retryButton:disabled {
+  color: #a1a1aa;
+  cursor: wait;
+}
+
+.courseItem {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.courseItem:last-child {
+  border-bottom: 0;
+}
+
+.courseLink {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: start;
+  padding: 16px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.courseLink:active {
+  background: var(--color-primary-soft);
+}
+
+.courseLink:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: -2px;
+}
+
+.courseText {
+  min-width: 0;
+}
+
+.courseName {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.teacherName {
+  margin: 6px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.statusTag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 9px;
+  border: 1px solid #d4d4d8;
+  border-radius: 999px;
+  background: #fafafa;
+  color: #52525b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.stateBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 52px 16px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.stateBox p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.stateBox :global(.adm-spin-loading) {
+  --size: 24px;
+}
+
+.errorText {
+  color: var(--color-danger);
+}
+
+@media (min-width: 640px) {
+  .shell {
+    padding-top: 72px;
+  }
+
+  .brandBar {
+    margin-bottom: 48px;
+  }
+}
