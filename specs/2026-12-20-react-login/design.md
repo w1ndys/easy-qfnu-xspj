@@ -1,5 +1,7 @@
 # React 登录页与阶段性占位页
 
+> 状态：本设计中的 `session_id` / `qfnu_session_id` 链路已由 [认证重构设计](../2026-12-20-auth-session/design.md) 替代；登录页视觉、表单和验证码交互设计仍有效。
+
 Feature Name: react-login
 Spec Directory: 2026-12-20-react-login
 Updated: 2026-12-20

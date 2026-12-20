@@ -1,5 +1,7 @@
 # Requirements Document
 
+> 状态：本规格中的 `session_id` / `qfnu_session_id` 认证与存储方式已由 [认证重构规格](../2026-12-20-auth-session/requirements.md) 替代；已验收的登录表单、验证码和错误反馈行为仍有效。
+
 ## Introduction
 
 本功能是 React + TypeScript + antd-mobile 前端重构的第一个可独立验收切片。范围包含新的移动端登录页和登录成功后的阶段性占位页：初始化或恢复教务会话、显示和刷新验证码、提交登录、处理成功和失败反馈，并同步调整登录流程的视觉与文案。
