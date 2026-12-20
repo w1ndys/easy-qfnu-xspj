@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +23,13 @@ const authMocks = vi.hoisted(() => ({
   >(),
   startLoginSession: vi.fn<
     () => Promise<{ login_id: string; image_base64: string }>
+  >(),
+  startDemoLogin: vi.fn<
+    () => Promise<{
+      token: string;
+      expires_at: string;
+      is_demo?: boolean;
+    }>
   >(),
 }));
 
@@ -72,6 +85,11 @@ describe("LoginPage", () => {
       login_id: "login-1",
       image_base64: CAPTCHA_IMAGE,
     });
+    authMocks.startDemoLogin.mockResolvedValue({
+      token: "demo-token",
+      expires_at: "2026-12-20T10:00:00Z",
+      is_demo: true,
+    });
   });
 
   it("初始化创建待登录会话并显示验证码，不写入认证存储", async () => {
@@ -85,6 +103,81 @@ describe("LoginPage", () => {
     expect(authMocks.fetchLoginCaptcha).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("账号和密码按 Enter 按顺序移动焦点且不提交登录", async () => {
+    const user = userEvent.setup();
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+
+    const account = screen.getByLabelText("教务账号");
+    const password = screen.getByLabelText("密码");
+    const captcha = screen.getByLabelText("验证码");
+    account.focus();
+
+    await user.keyboard("{Enter}");
+    expect(password).toHaveFocus();
+    expect(authMocks.login).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}");
+    expect(captcha).toHaveFocus();
+    expect(authMocks.login).not.toHaveBeenCalled();
+  });
+
+  it("输入法组合期间的 Enter 不移动焦点", async () => {
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+    const account = screen.getByLabelText("教务账号");
+    const password = screen.getByLabelText("密码");
+    account.focus();
+
+    fireEvent.keyDown(account, { key: "Enter", isComposing: true });
+
+    expect(account).toHaveFocus();
+    expect(password).not.toHaveFocus();
+  });
+
+  it("验证码加载中按 Enter 不提交登录", async () => {
+    const user = userEvent.setup();
+    let resolveSession: (value: {
+      login_id: string;
+      image_base64: string;
+    }) => void = () => undefined;
+    authMocks.startLoginSession.mockReturnValue(
+      new Promise((resolve) => {
+        resolveSession = resolve;
+      }),
+    );
+
+    renderLoginFlow();
+    const captcha = screen.getByLabelText("验证码");
+    await user.type(captcha, "ABCD");
+    await user.keyboard("{Enter}");
+
+    expect(authMocks.login).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveSession({
+        login_id: "login-1",
+        image_base64: CAPTCHA_IMAGE,
+      });
+    });
+  });
+
+  it("验证码就绪时按 Enter 只提交一次并进入课程列表", async () => {
+    const user = userEvent.setup();
+    authMocks.login.mockResolvedValue({
+      token: "token-1",
+      expires_at: "2026-12-20T10:00:00Z",
+    });
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+
+    await fillValidForm(user);
+    expect(screen.getByLabelText("验证码")).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
+    expect(authMocks.login).toHaveBeenCalledTimes(1);
   });
 
   it("刷新验证码使用当前 login_id 并保留账号密码", async () => {
@@ -114,7 +207,7 @@ describe("LoginPage", () => {
     expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
   });
 
-  it("重新创建会话会使用新的 login_id 并保留账号密码", async () => {
+  it("重新开始登录会使用新的 login_id 并保留账号密码", async () => {
     const user = userEvent.setup();
     authMocks.startLoginSession
       .mockResolvedValueOnce({ login_id: "login-1", image_base64: CAPTCHA_IMAGE })
@@ -131,7 +224,7 @@ describe("LoginPage", () => {
     await user.type(accountInput, "test-account");
     await user.type(passwordInput, "test-password");
     await user.type(captchaInput, "ABCD");
-    await user.click(screen.getByRole("button", { name: "重新创建会话" }));
+    await user.click(screen.getByRole("button", { name: "重新开始登录" }));
 
     await waitFor(() => {
       expect(screen.getByAltText("登录验证码")).toHaveAttribute(
@@ -443,7 +536,11 @@ describe("LoginPage", () => {
       await screen.findByRole("button", { name: "登录中..." }),
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "刷新验证码" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "重新创建会话" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重新开始登录" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "使用演示账号" })).toBeDisabled();
+    expect(screen.getByLabelText("教务账号")).toBeDisabled();
+    expect(screen.getByLabelText("密码")).toBeDisabled();
+    expect(screen.getByLabelText("验证码")).toBeDisabled();
 
     await act(async () => {
       resolveLogin({
@@ -483,6 +580,92 @@ describe("LoginPage", () => {
     expect(sessionStorage.length).toBe(0);
   });
 
+  it("真实验证码加载失败时仍可一键进入演示模式", async () => {
+    const user = userEvent.setup();
+    authMocks.startLoginSession.mockRejectedValue(
+      new ApiError("教务系统暂时不可用，请稍后重试", 503),
+    );
+
+    renderLoginFlow();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "教务系统暂时不可用，请稍后重试",
+    );
+    const demoButton = screen.getByRole("button", { name: "使用演示账号" });
+    expect(demoButton).toBeEnabled();
+
+    await user.click(demoButton);
+
+    await waitFor(() => {
+      expect(authMocks.startDemoLogin).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
+  });
+
+  it("演示登录进行中阻止重复点击，成功后进入课程列表", async () => {
+    const user = userEvent.setup();
+    let resolveDemo: (value: {
+      token: string;
+      expires_at: string;
+      is_demo: boolean;
+    }) => void = () => undefined;
+    authMocks.startDemoLogin.mockReturnValue(
+      new Promise((resolve) => {
+        resolveDemo = resolve;
+      }),
+    );
+
+    renderLoginFlow();
+    await screen.findByAltText("登录验证码");
+    await user.click(screen.getByRole("button", { name: "使用演示账号" }));
+
+    const busyButton = screen.getByRole("button", {
+      name: "正在进入演示模式...",
+    });
+    expect(busyButton).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "登录并获取课程" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "刷新验证码" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重新开始登录" })).toBeDisabled();
+    expect(screen.getByLabelText("教务账号")).toBeDisabled();
+    expect(screen.getByLabelText("密码")).toBeDisabled();
+    expect(screen.getByLabelText("验证码")).toBeDisabled();
+    expect(authMocks.startDemoLogin).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveDemo({
+        token: "demo-token",
+        expires_at: "2026-12-20T10:00:00Z",
+        is_demo: true,
+      });
+    });
+    expect(await screen.findByText("评教课程入口")).toBeInTheDocument();
+    expect(authMocks.startDemoLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it("演示登录失败时显示中文错误并保留已有输入", async () => {
+    const user = userEvent.setup();
+    authMocks.startDemoLogin.mockRejectedValue(
+      new ApiError("演示服务暂时不可用，请稍后重试", 503),
+    );
+
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+    const accountInput = screen.getByLabelText("教务账号");
+    const passwordInput = screen.getByLabelText("密码");
+    await user.type(accountInput, "test-account");
+    await user.type(passwordInput, "test-password");
+    await user.click(screen.getByRole("button", { name: "使用演示账号" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "演示服务暂时不可用，请稍后重试",
+    );
+    expect(accountInput).toHaveValue("test-account");
+    expect(passwordInput).toHaveValue("test-password");
+    expect(screen.getByRole("button", { name: "使用演示账号" })).toBeEnabled();
+  });
+
   it("登录过期路由状态显示页面内提示且在初始化后保留", async () => {
     renderLoginWithNotice();
 
@@ -511,7 +694,7 @@ describe("LoginPage", () => {
     expect(authMocks.startLoginSession).toHaveBeenCalledTimes(1);
   });
 
-  it("重新创建会话时清除登录过期提示", async () => {
+  it("重新开始登录时清除登录过期提示", async () => {
     const user = userEvent.setup();
     authMocks.startLoginSession
       .mockResolvedValueOnce({ login_id: "login-1", image_base64: CAPTCHA_IMAGE })
@@ -523,7 +706,7 @@ describe("LoginPage", () => {
     await screen.findByAltText("登录验证码");
     expect(screen.getByText("登录已过期，请重新登录")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "重新创建会话" }));
+    await user.click(screen.getByRole("button", { name: "重新开始登录" }));
 
     await waitFor(() => {
       expect(

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authorizedRequest, ApiError, request } from "./http";
-import { getAuthToken, setAuthToken } from "./authToken";
+import {
+  getAuthToken,
+  isDemoMode,
+  setAuthToken,
+  setDemoMode,
+} from "./authToken";
 
 const fetchMock =
   vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -134,6 +139,7 @@ describe("request", () => {
   it("受保护请求返回 401 时清除认证密钥", async () => {
     installFetchMock();
     setAuthToken("token-1");
+    setDemoMode(true);
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ detail: "登录已过期，请重新登录" }), {
         status: 401,
@@ -145,5 +151,6 @@ describe("request", () => {
       message: "登录已过期，请重新登录",
     });
     expect(getAuthToken()).toBe("");
+    expect(isDemoMode()).toBe(false);
   });
 });

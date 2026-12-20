@@ -1,5 +1,9 @@
 import { ApiError, authorizedRequest, request } from "./http";
-import { clearAuthToken, setAuthToken } from "./authToken";
+import {
+  clearAuthToken,
+  setAuthToken,
+  setDemoMode,
+} from "./authToken";
 
 export interface LoginSessionResponse {
   login_id: string;
@@ -20,6 +24,7 @@ export interface AuthLoginRequest {
 export interface AuthTokenResponse {
   token: string;
   expires_at: string;
+  is_demo?: boolean;
 }
 
 export function isAuthExpiredError(error: unknown): boolean {
@@ -46,8 +51,21 @@ export async function login(
     method: "POST",
     body: JSON.stringify(payload),
   });
-  setAuthToken(data.token);
+  persistAuth(data);
   return data;
+}
+
+export async function startDemoLogin(): Promise<AuthTokenResponse> {
+  const data = await request<AuthTokenResponse>("/api/auth/demo-login", {
+    method: "POST",
+  });
+  persistAuth(data);
+  return data;
+}
+
+function persistAuth(data: AuthTokenResponse): void {
+  setAuthToken(data.token);
+  setDemoMode(data.is_demo === true);
 }
 
 export async function logout(): Promise<void> {

@@ -1,6 +1,13 @@
-import { useEffect, useRef, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { Button, SpinLoading } from "antd-mobile";
 import { useLocation, useNavigate } from "react-router-dom";
+import { startDemoLogin } from "../../api/auth";
 import {
   SESSION_EXPIRED_NOTICE,
   type LoginRouteState,
@@ -14,6 +21,8 @@ export function LoginPage() {
   const accountInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const captchaInputRef = useRef<HTMLInputElement>(null);
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
+  const [demoError, setDemoError] = useState("");
   const {
     account,
     password,
@@ -60,7 +69,8 @@ export function LoginPage() {
   const isPreparing = status === "preparing";
   const isReady = status === "ready";
   const isError = status === "error";
-  const isBusy = isPreparing || submitting;
+  const authBusy = submitting || demoSubmitting;
+  const isBusy = isPreparing || authBusy;
   const statusText = submitting
     ? "正在登录"
     : isPreparing
@@ -76,11 +86,66 @@ export function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (demoSubmitting) {
+      return;
+    }
     clearSessionExpiredNotice();
+    setDemoError("");
     const succeeded = await submitLogin();
     if (succeeded) {
       navigate("/evaluations", { replace: true });
     }
+  }
+
+  async function handleDemoLogin() {
+    if (demoSubmitting || submitting) {
+      return;
+    }
+
+    clearSessionExpiredNotice();
+    setDemoError("");
+    setDemoSubmitting(true);
+    try {
+      await startDemoLogin();
+      navigate("/evaluations", { replace: true });
+    } catch (error) {
+      setDemoError(
+        error instanceof Error ? error.message : "进入演示模式失败，请稍后重试",
+      );
+    } finally {
+      setDemoSubmitting(false);
+    }
+  }
+
+  function isPlainEnter(event: KeyboardEvent<HTMLInputElement>): boolean {
+    return event.key === "Enter" && !event.nativeEvent.isComposing;
+  }
+
+  function handleAccountKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!isPlainEnter(event)) {
+      return;
+    }
+    event.preventDefault();
+    passwordInputRef.current?.focus();
+  }
+
+  function handlePasswordKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!isPlainEnter(event)) {
+      return;
+    }
+    event.preventDefault();
+    captchaInputRef.current?.focus();
+  }
+
+  function handleCaptchaKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (!isPlainEnter(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (!isReady || authBusy) {
+      return;
+    }
+    event.currentTarget.form?.requestSubmit();
   }
 
   return (
@@ -119,10 +184,11 @@ export function LoginPage() {
                   name="account"
                   value={account}
                   onChange={(event) => setAccount(event.target.value)}
+                  onKeyDown={handleAccountKeyDown}
                   placeholder="请输入教务账号"
                   autoComplete="username"
                   enterKeyHint="next"
-                  disabled={submitting}
+                  disabled={authBusy}
                   aria-invalid={Boolean(fieldErrors.account)}
                   aria-describedby={fieldErrors.account ? "login-account-error" : undefined}
                 />
@@ -147,10 +213,11 @@ export function LoginPage() {
                   type="password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  onKeyDown={handlePasswordKeyDown}
                   placeholder="请输入教务密码"
                   autoComplete="current-password"
                   enterKeyHint="next"
-                  disabled={submitting}
+                  disabled={authBusy}
                   aria-invalid={Boolean(fieldErrors.password)}
                   aria-describedby={
                     fieldErrors.password ? "login-password-error" : undefined
@@ -180,12 +247,13 @@ export function LoginPage() {
                     name="captcha"
                     value={captcha}
                     onChange={(event) => setCaptcha(event.target.value)}
+                  onKeyDown={handleCaptchaKeyDown}
                     placeholder="输入图中字符"
                     autoComplete="off"
                     autoCapitalize="off"
                     autoCorrect="off"
                     enterKeyHint="done"
-                    disabled={submitting}
+                  disabled={authBusy}
                     aria-invalid={Boolean(fieldErrors.captcha)}
                     aria-describedby={
                       fieldErrors.captcha ? "login-captcha-error" : undefined
@@ -228,6 +296,17 @@ export function LoginPage() {
             </div>
 
             <div className={styles.feedback} aria-live="polite" aria-atomic="true">
+              {demoError ? (
+                <div
+                  className={`${styles.errorBanner} ${styles.errorBannerNoAction}`}
+                  role="alert"
+                >
+                  <span className={styles.errorMark} aria-hidden="true">
+                    !
+                  </span>
+                  <p>{demoError}</p>
+                </div>
+              ) : null}
               {submitErrorMessage ? (
                 <div
                   className={`${styles.errorBanner} ${styles.errorBannerNoAction}`}
@@ -271,10 +350,25 @@ export function LoginPage() {
               type="submit"
               loading={submitting}
               loadingText="登录中..."
-              disabled={!isReady}
+              disabled={!isReady || demoSubmitting}
             >
               登录并获取课程
             </Button>
+
+            <div className={styles.demoSection}>
+              <button
+                className={styles.demoAction}
+                type="button"
+                disabled={authBusy}
+                aria-busy={demoSubmitting}
+                onClick={() => {
+                  void handleDemoLogin();
+                }}
+              >
+                {demoSubmitting ? "正在进入演示模式..." : "使用演示账号"}
+              </button>
+              <p className={styles.demoHint}>无需教务账号，可体验完整评教流程</p>
+            </div>
 
             <button
               className={styles.secondaryAction}
@@ -285,7 +379,7 @@ export function LoginPage() {
                 void recreateSession();
               }}
             >
-              重新创建会话
+              重新开始登录
             </button>
           </form>
         </section>

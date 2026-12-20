@@ -1,6 +1,7 @@
 .page {
   min-height: 100vh;
   min-height: 100svh;
+  min-height: 100dvh;
   background: var(--color-background);
   color: var(--color-text);
 }
@@ -10,12 +11,13 @@
   max-width: 420px;
   min-height: 100vh;
   min-height: 100svh;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  padding: max(20px, env(safe-area-inset-top)) 24px max(20px, var(--safe-bottom));
 }
 
 .brandBar {
-  margin-bottom: clamp(36px, 8vh, 56px);
+  margin-bottom: clamp(24px, 5svh, 40px);
 }
 
 .brandName {
@@ -52,7 +54,7 @@
 .form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .field {
@@ -77,14 +79,14 @@
 
 .fieldHint {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
 }
 
 .fieldError {
   margin: 0;
   color: var(--color-danger);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
 }
 
@@ -151,6 +153,11 @@
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease;
+  touch-action: manipulation;
+}
+
+.captchaPreview:active {
+  background: var(--color-primary-soft);
 }
 
 .captchaPreview:focus-visible {
@@ -175,7 +182,7 @@
   align-items: center;
   gap: 6px;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .captchaState :global(.adm-spin-loading) {
@@ -184,7 +191,7 @@
 
 .captchaUnavailable {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .feedback {
@@ -236,19 +243,27 @@
 
 .errorBanner p {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
 .retryButton {
-  padding: 6px 2px;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target-min);
+  padding: 8px 4px;
   border: 0;
   background: transparent;
   color: var(--color-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.retryButton:active {
+  color: var(--color-muted);
 }
 
 .retryButton:focus-visible {
@@ -262,21 +277,70 @@
   height: 48px;
   font-size: 15px;
   font-weight: 600;
+  touch-action: manipulation;
+}
+
+.demoSection {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.demoAction {
+  width: 100%;
+  min-height: var(--touch-target-primary);
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--mobile-text-action);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.demoAction:active {
+  background: var(--color-primary-soft);
+}
+
+.demoAction:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.demoAction:disabled {
+  color: #a1a1aa;
+  cursor: wait;
+}
+
+.demoHint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .secondaryAction {
   align-self: center;
-  margin-top: -6px;
-  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target-min);
+  margin-top: -4px;
+  padding: 10px 16px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--color-muted);
   font-size: 14px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
-.secondaryAction:hover {
+.secondaryAction:active {
+  background: var(--color-primary-soft);
   color: var(--color-text);
 }
 
@@ -291,15 +355,15 @@
 }
 
 .officialNote {
-  margin-top: 28px;
-  padding-top: 16px;
+  margin-top: 20px;
+  padding-top: 14px;
   border-top: 1px solid var(--color-border);
   color: var(--color-muted);
 }
 
 .officialNote p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
 }
 

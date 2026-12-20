@@ -4,10 +4,16 @@ import {
   isAuthExpiredError,
   login,
   logout,
+  startDemoLogin,
   startLoginSession,
 } from "./auth";
 import { ApiError } from "./http";
-import { getAuthToken, setAuthToken } from "./authToken";
+import {
+  getAuthToken,
+  isDemoMode,
+  setAuthToken,
+  setDemoMode,
+} from "./authToken";
 
 const fetchMock =
   vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -71,12 +77,63 @@ describe("auth API", () => {
 
     expect(result.token).toBe("token-1");
     expect(getAuthToken()).toBe("token-1");
+    expect(isDemoMode()).toBe(false);
     expect(sessionStorage.getItem("qfnu_session_id")).toBeNull();
     expect(localStorage.length).toBe(0);
   });
 
+  it("演示登录写入普通 token 和演示模式标志", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          token: "demo-token",
+          expires_at: "2026-12-20T10:00:00Z",
+          is_demo: true,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(startDemoLogin()).resolves.toMatchObject({
+      token: "demo-token",
+      is_demo: true,
+    });
+    expect(getAuthToken()).toBe("demo-token");
+    expect(isDemoMode()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/demo-login",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("真实登录会清除遗留的演示模式标志", async () => {
+    setDemoMode(true);
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          token: "real-token",
+          expires_at: "2026-12-20T10:00:00Z",
+          is_demo: false,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await login({
+      login_id: "login-1",
+      account: "test-account",
+      password: "test-password",
+      captcha: "ABCD",
+    });
+
+    expect(getAuthToken()).toBe("real-token");
+    expect(isDemoMode()).toBe(false);
+  });
+
   it("退出登录时发送 Bearer 请求并清除 token", async () => {
     setAuthToken("token-1");
+    setDemoMode(true);
     fetchMock.mockResolvedValue(
       new Response(JSON.stringify({ ok: true, message: "已退出登录" }), {
         status: 200,
@@ -86,6 +143,7 @@ describe("auth API", () => {
     await logout();
 
     expect(getAuthToken()).toBe("");
+    expect(isDemoMode()).toBe(false);
     const options = fetchMock.mock.calls[0]?.[1];
     expect((options?.headers as Headers).get("Authorization")).toBe(
       "Bearer token-1",
@@ -95,10 +153,12 @@ describe("auth API", () => {
 
   it("退出请求失败时仍清除本地 token", async () => {
     setAuthToken("token-1");
+    setDemoMode(true);
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
 
     await expect(logout()).rejects.toBeInstanceOf(ApiError);
     expect(getAuthToken()).toBe("");
+    expect(isDemoMode()).toBe(false);
   });
 
   it("只把 401 判定为认证失效", () => {
