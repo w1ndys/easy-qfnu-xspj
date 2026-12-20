@@ -1,0 +1,231 @@
+.page {
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.shell {
+  width: 100%;
+  max-width: 420px;
+  min-height: 100vh;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+}
+
+.brandBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 30px;
+}
+
+.brandName {
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+.backLink {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.backLink:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.detailHeader {
+  margin-bottom: 22px;
+}
+
+.kicker {
+  margin: 0 0 6px;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.courseTitle {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 26px;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.teacherName {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.scoreSummary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+  padding: 15px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.scoreLabel {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.scoreValue {
+  color: var(--color-text);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.scoreUnit {
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.indicatorList {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.indicator {
+  min-width: 0;
+  margin: 0;
+  padding: 17px 16px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.indicator:last-child {
+  border-bottom: 0;
+}
+
+.indicatorTitle {
+  width: 100%;
+  padding: 0;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.optionList {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.optionRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.optionRow:active {
+  background: var(--color-primary-soft);
+}
+
+.optionInput {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-text);
+}
+
+.optionInput:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+.optionLabel {
+  min-width: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.optionScore {
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.stateBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 52px 16px;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.stateBox p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.stateBox :global(.adm-spin-loading) {
+  --size: 24px;
+}
+
+.errorText {
+  color: var(--color-danger);
+}
+
+.retryButton {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retryButton:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  .shell {
+    padding-top: 72px;
+  }
+}

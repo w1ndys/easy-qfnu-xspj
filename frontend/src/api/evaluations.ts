@@ -7,6 +7,35 @@ export interface EvaluationSummary {
   status?: string | null;
 }
 
+export interface EvaluationOption {
+  option_id: string;
+  label: string;
+  score: number;
+}
+
+export interface EvaluationIndicator {
+  id: string;
+  title: string;
+  options: EvaluationOption[];
+}
+
+export interface EvaluationDetail {
+  id: string;
+  course_name: string;
+  teacher_name: string;
+  indicators: EvaluationIndicator[];
+  selections: Record<string, string>;
+  total_score: number;
+}
+
 export async function listEvaluations(): Promise<EvaluationSummary[]> {
   return authorizedRequest<EvaluationSummary[]>("/api/evaluations");
+}
+
+export async function getEvaluationDetail(
+  courseId: string,
+): Promise<EvaluationDetail> {
+  return authorizedRequest<EvaluationDetail>(
+    `/api/evaluations/${encodeURIComponent(courseId)}`,
+  );
 }

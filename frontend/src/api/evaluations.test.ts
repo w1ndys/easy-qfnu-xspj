@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listEvaluations } from "./evaluations";
+import { getEvaluationDetail, listEvaluations } from "./evaluations";
 import { setAuthToken } from "./authToken";
 
 const fetchMock =
@@ -47,4 +47,33 @@ describe("evaluations API", () => {
     );
   });
 
+  it("使用 Bearer 请求编码后的课程详情", async () => {
+    setAuthToken("token-1");
+    const detail = {
+      id: "课程/1",
+      course_name: "匿名课程 A",
+      teacher_name: "匿名教师 A",
+      indicators: [
+        {
+          id: "i1",
+          title: "师德师风",
+          options: [{ option_id: "i1-a", label: "优", score: 10 }],
+        },
+      ],
+      selections: { i1: "i1-a" },
+      total_score: 10,
+    };
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(detail), { status: 200 }),
+    );
+
+    await expect(getEvaluationDetail("课程/1")).resolves.toEqual(detail);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/evaluations/%E8%AF%BE%E7%A8%8B%2F1",
+    );
+    const options = fetchMock.mock.calls[0]?.[1];
+    expect((options?.headers as Headers).get("Authorization")).toBe(
+      "Bearer token-1",
+    );
+  });
 });
