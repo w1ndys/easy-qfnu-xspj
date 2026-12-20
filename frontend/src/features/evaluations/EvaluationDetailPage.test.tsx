@@ -289,13 +289,17 @@ describe("EvaluationDetailPage", () => {
     renderDetail();
     await screen.findByRole("heading", { level: 1, name: "课程 A" });
 
-    for (const target of [100, 98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10]) {
+    for (const target of [100, 98, 90, 89, 80, 70, 60, 50, 40]) {
       expect(
         screen.getByRole("button", { name: `${target} 分` }),
       ).toBeInTheDocument();
     }
 
-    for (const target of [98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10]) {
+    expect(screen.queryByRole("button", { name: "30 分" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "20 分" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "10 分" })).not.toBeInTheDocument();
+
+    for (const target of [98, 90, 89, 80, 70, 60, 50, 40]) {
       await user.click(screen.getByRole("button", { name: `${target} 分` }));
       await waitFor(() => {
         expect(evaluationMocks.applyEvaluationPreset).toHaveBeenLastCalledWith(

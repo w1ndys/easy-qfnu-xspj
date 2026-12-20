@@ -13,7 +13,7 @@ import { SESSION_EXPIRED_NOTICE } from "../../app/routeState";
 import styles from "./EvaluationDetailPage.module.css";
 
 const PRESET_SCORES = [
-  100, 98, 90, 89, 80, 70, 60, 50, 40, 30, 20, 10,
+  100, 98, 90, 89, 80, 70, 60, 50, 40,
 ] as const;
 
 function roundScore(score: number): number {
