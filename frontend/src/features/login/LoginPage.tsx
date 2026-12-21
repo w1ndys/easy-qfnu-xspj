@@ -181,12 +181,17 @@ export function LoginPage() {
                   ref={accountInputRef}
                   className={styles.nativeInput}
                   id="login-account"
-                  name="account"
+                  name="username"
+                  type="text"
                   value={account}
                   onChange={(event) => setAccount(event.target.value)}
                   onKeyDown={handleAccountKeyDown}
                   placeholder="请输入教务账号"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  inputMode="text"
                   enterKeyHint="next"
                   disabled={authBusy}
                   aria-invalid={Boolean(fieldErrors.account)}

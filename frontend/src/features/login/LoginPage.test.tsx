@@ -352,6 +352,24 @@ describe("LoginPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("账号字段声明为普通文本用户名输入并保留密码字段语义", async () => {
+    renderLoginPage();
+    await screen.findByAltText("登录验证码");
+
+    const accountInput = screen.getByLabelText("教务账号");
+    const passwordInput = screen.getByLabelText("密码");
+
+    expect(accountInput).toHaveAttribute("type", "text");
+    expect(accountInput).toHaveAttribute("name", "username");
+    expect(accountInput).toHaveAttribute("autocomplete", "username");
+    expect(accountInput).toHaveAttribute("inputmode", "text");
+    expect(accountInput).toHaveAttribute("autocapitalize", "none");
+    expect(accountInput).toHaveAttribute("autocorrect", "off");
+    expect(accountInput).not.toHaveAttribute("type", "password");
+    expect(passwordInput).toHaveAttribute("type", "password");
+    expect(passwordInput).toHaveAttribute("autocomplete", "current-password");
+  });
+
   it("必填项缺失时显示具体错误并聚焦首个缺失字段", async () => {
     const user = userEvent.setup();
     renderLoginFlow();
