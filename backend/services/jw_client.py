@@ -48,6 +48,15 @@ class JwUpstreamError(Exception):
 XSPJ_GET_MAX_ATTEMPTS = 3
 XSPJ_RETRY_DELAYS_SECONDS = (0.8, 1.8)
 RETRYABLE_UPSTREAM_STATUS_CODES = frozenset({404, 408, 500, 502, 503, 504})
+TEXT_EVALUATION_REQUIRED_MESSAGE = "无法提交，请先返回填写文字评价建议并保存"
+TEXT_EVALUATION_HIDDEN_PARAM_NAMES = (
+    "pj0502id",
+    "pj05id",
+    "pj02id",
+    "pj01id",
+    "pj03id",
+)
+TEXT_EVALUATION_DEFAULT_CONTENT = "A."
 
 
 def _is_retryable_request_error(error: requests.RequestException) -> bool:
@@ -75,6 +84,7 @@ class JwClient:
         self.xspj_path: str | None = None
         self.courses: list[EvaluationSummary] = []
         self.detail_cache: dict[str, EvaluationDetail] = {}
+        self.text_evaluation_params: dict[str, str] = {}
 
     def fetch_captcha(self) -> str:
         self.session.get(f"{self.base_url}/jsxsd/", timeout=10).raise_for_status()
@@ -148,6 +158,7 @@ class JwClient:
         url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{self.xspj_path}"
         rows = extract_table_rows(response.text)
         form_data = extract_form_data(response.text)
+        self.text_evaluation_params = self._extract_text_evaluation_params(form_data)
         total_pages = extract_total_pages(response.text)
         for page_index in range(2, total_pages + 1):
             page_data = form_data.copy()
@@ -199,12 +210,59 @@ class JwClient:
         except EvaluationPayloadError as error:
             raise JwClientError(str(error)) from error
 
+        message = self._post_evaluation_submission(payload)
+        if TEXT_EVALUATION_REQUIRED_MESSAGE not in message:
+            return message
+
+        self._save_text_evaluation()
+        return self._post_evaluation_submission(payload)
+
+    def _post_evaluation_submission(self, payload: dict) -> str:
         response = self.session.post(
             f"{self.base_url}/jsxsd/xspj/xspj_save.do", data=payload, timeout=10
         )
         response.raise_for_status()
-        match = re.search(r"alert\('(.*)'\)", response.text)
-        return match.group(1) if match else response.text[:120]
+        return self._extract_alert_message(response.text)
+
+    def _save_text_evaluation(self) -> None:
+        missing_params = [
+            name
+            for name in TEXT_EVALUATION_HIDDEN_PARAM_NAMES
+            if name not in self.text_evaluation_params
+        ]
+        if missing_params:
+            raise JwClientError("文字评价所需参数不完整，请返回课程列表刷新后重试")
+
+        payload = {
+            **self.text_evaluation_params,
+            "jynr": TEXT_EVALUATION_DEFAULT_CONTENT,
+            "pageIndex": "1",
+        }
+        response = self.session.post(
+            f"{self.base_url}/jsxsd/xspj/toSavepj03wjpj.do",
+            data=payload,
+            timeout=10,
+        )
+        response.raise_for_status()
+        message = self._extract_alert_message(response.text)
+        if "保存成功" not in message:
+            raise JwClientError(f"文字评价建议保存失败：{message or '教务系统未返回结果'}")
+
+    @staticmethod
+    def _extract_text_evaluation_params(
+        form_data: dict[str, str | list[str]],
+    ) -> dict[str, str]:
+        params: dict[str, str] = {}
+        for name in TEXT_EVALUATION_HIDDEN_PARAM_NAMES:
+            value = form_data.get(name)
+            if isinstance(value, str) and value != "":
+                params[name] = value
+        return params
+
+    @staticmethod
+    def _extract_alert_message(response_text: str) -> str:
+        match = re.search(r"alert\('(.*)'\)", response_text)
+        return match.group(1) if match else response_text[:120]
 
     def _get_xspj_path(self) -> str:
         response = self.session.get(

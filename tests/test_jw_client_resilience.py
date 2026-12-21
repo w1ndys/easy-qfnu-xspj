@@ -8,6 +8,7 @@ import requests
 import backend.services.jw_client as jw_client_module
 from backend.services.jw_client import (
     JwClient,
+    JwClientError,
     JwSessionExpiredError,
     JwUpstreamError,
 )
@@ -22,6 +23,14 @@ XSPJ_FIND_HTML = (
     f'<a href="/jsxsd/xspj/xspj_list.do{XSPJ_PATH}" '
     'title="点击进入评价">进入评价</a>'
 )
+TEXT_EVALUATION_REQUIRED_MESSAGE = "无法提交，请先返回填写文字评价建议并保存"
+TEXT_EVALUATION_PARAMS = {
+    "pj0502id": "batch-1",
+    "pj05id": "form-1",
+    "pj02id": "course-1",
+    "pj01id": "teacher-filter",
+    "pj03id": "student-1",
+}
 FIXTURES = Path(__file__).parent / "fixtures"
 LIST_HTML = (FIXTURES / "evaluation_list.html").read_text().replace(
     "页次：1/2", "页次：1/1"
@@ -307,3 +316,139 @@ def test_submit_does_not_retry_upstream_write():
     assert len(session.calls) == 1
     assert session.calls[0][0] == "POST"
     assert session.calls[0][1] == f"{BASE_URL}/jsxsd/xspj/xspj_save.do"
+
+
+def test_submit_fills_text_evaluation_and_retries_when_upstream_requires_it():
+    client = JwClient()
+    session = install_session(
+        client,
+        [
+            make_response(200, XSPJ_FIND_HTML),
+            make_response(200, LIST_HTML),
+            make_response(200, f"alert('{TEXT_EVALUATION_REQUIRED_MESSAGE}')"),
+            make_response(200, "alert('保存成功')"),
+            make_response(200, "alert('保存成功')"),
+        ],
+    )
+    client.list_evaluations()
+    summary = client.courses[0]
+    detail = parse_evaluation_detail(
+        (FIXTURES / "evaluation_detail.html").read_text(),
+        summary,
+        href="/jsxsd/xspj/xspj_edit.do?key=a",
+    )
+    client.detail_cache["0"] = detail
+
+    message = client.submit_evaluation("0", default_selections(detail))
+
+    assert message == "保存成功"
+    post_calls = session.calls[2:]
+    assert [url for _, url, _ in post_calls] == [
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+        f"{BASE_URL}/jsxsd/xspj/toSavepj03wjpj.do",
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+    ]
+    assert post_calls[1][2]["data"] == {
+        **TEXT_EVALUATION_PARAMS,
+        "jynr": "A.",
+        "pageIndex": "1",
+    }
+
+
+def test_submit_raises_when_text_evaluation_save_fails():
+    client = JwClient()
+    summary = EvaluationSummary(
+        id="0",
+        course_name="匿名课程 A",
+        teacher_name="匿名教师 A",
+        status="未评",
+        row={},
+    )
+    detail = parse_evaluation_detail(
+        (FIXTURES / "evaluation_detail.html").read_text(),
+        summary,
+        href="/jsxsd/xspj/xspj_edit.do?key=a",
+    )
+    client.courses = [summary]
+    client.detail_cache["0"] = detail
+    client.text_evaluation_params = TEXT_EVALUATION_PARAMS.copy()
+    session = install_session(
+        client,
+        [
+            make_response(200, f"alert('{TEXT_EVALUATION_REQUIRED_MESSAGE}')"),
+            make_response(200, "alert('保存失败')"),
+        ],
+    )
+
+    with pytest.raises(JwClientError, match="文字评价建议保存失败：保存失败"):
+        client.submit_evaluation("0", default_selections(detail))
+
+    assert [url for _, url, _ in session.calls] == [
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+        f"{BASE_URL}/jsxsd/xspj/toSavepj03wjpj.do",
+    ]
+
+
+def test_submit_retries_score_only_once_when_upstream_still_rejects():
+    client = JwClient()
+    summary = EvaluationSummary(
+        id="0",
+        course_name="匿名课程 A",
+        teacher_name="匿名教师 A",
+        status="未评",
+        row={},
+    )
+    detail = parse_evaluation_detail(
+        (FIXTURES / "evaluation_detail.html").read_text(),
+        summary,
+        href="/jsxsd/xspj/xspj_edit.do?key=a",
+    )
+    client.courses = [summary]
+    client.detail_cache["0"] = detail
+    client.text_evaluation_params = TEXT_EVALUATION_PARAMS.copy()
+    session = install_session(
+        client,
+        [
+            make_response(200, f"alert('{TEXT_EVALUATION_REQUIRED_MESSAGE}')"),
+            make_response(200, "alert('保存成功')"),
+            make_response(200, f"alert('{TEXT_EVALUATION_REQUIRED_MESSAGE}')"),
+        ],
+    )
+
+    message = client.submit_evaluation("0", default_selections(detail))
+
+    assert message == TEXT_EVALUATION_REQUIRED_MESSAGE
+    assert [url for _, url, _ in session.calls] == [
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+        f"{BASE_URL}/jsxsd/xspj/toSavepj03wjpj.do",
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+    ]
+
+
+def test_submit_rejects_missing_text_evaluation_params_without_extra_requests():
+    client = JwClient()
+    summary = EvaluationSummary(
+        id="0",
+        course_name="匿名课程 A",
+        teacher_name="匿名教师 A",
+        status="未评",
+        row={},
+    )
+    detail = parse_evaluation_detail(
+        (FIXTURES / "evaluation_detail.html").read_text(),
+        summary,
+        href="/jsxsd/xspj/xspj_edit.do?key=a",
+    )
+    client.courses = [summary]
+    client.detail_cache["0"] = detail
+    session = install_session(
+        client,
+        [make_response(200, f"alert('{TEXT_EVALUATION_REQUIRED_MESSAGE}')")],
+    )
+
+    with pytest.raises(JwClientError, match="文字评价所需参数不完整"):
+        client.submit_evaluation("0", default_selections(detail))
+
+    assert [url for _, url, _ in session.calls] == [
+        f"{BASE_URL}/jsxsd/xspj/xspj_save.do",
+    ]
