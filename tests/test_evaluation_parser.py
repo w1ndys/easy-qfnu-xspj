@@ -34,7 +34,8 @@ def test_extract_form_data_supports_inputs_and_selects():
     data = extract_form_data(read_fixture("evaluation_list.html"))
 
     assert data["pj0502id"] == "batch-1"
-    assert data["pj01id"] == "teacher-filter"
+    assert isinstance(data["pj01id"], list)
+    assert set(data["pj01id"]) == {"teacher-filter"}
     assert data["pageSize"] == "15"
 
 

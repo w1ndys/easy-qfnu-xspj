@@ -255,6 +255,8 @@ class JwClient:
         params: dict[str, str] = {}
         for name in TEXT_EVALUATION_HIDDEN_PARAM_NAMES:
             value = form_data.get(name)
+            if isinstance(value, list):
+                value = next((item for item in value if item), "")
             if isinstance(value, str) and value != "":
                 params[name] = value
         return params

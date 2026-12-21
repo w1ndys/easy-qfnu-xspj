@@ -331,6 +331,7 @@ def test_submit_fills_text_evaluation_and_retries_when_upstream_requires_it():
         ],
     )
     client.list_evaluations()
+    assert client.text_evaluation_params["pj01id"] == "teacher-filter"
     summary = client.courses[0]
     detail = parse_evaluation_detail(
         (FIXTURES / "evaluation_detail.html").read_text(),
