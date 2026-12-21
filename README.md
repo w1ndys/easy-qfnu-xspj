@@ -64,6 +64,7 @@ python main.py
 
 项目新增前后端分离的移动端 Web 模式：
 
+- 图文教程：[曲奇评教助手使用教程](docs/tutorials/qfnu-xspj-usage-guide.md)
 - 后端：FastAPI，使用短期待登录会话完成验证码与登录，登录后保存教务系统会话并签发 Bearer 认证密钥
 - 前端：React + TypeScript + antd-mobile，移动端优先
 - 认证：认证密钥只保存在当前标签页的 `sessionStorage`，后续课程与评教接口通过 `Authorization: Bearer <token>` 访问
