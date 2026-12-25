@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PullToRefresh, SpinLoading } from "antd-mobile";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { isAuthExpiredError, logout } from "../../api/auth";
 import {
   clearAuthToken,
@@ -21,8 +21,17 @@ function displayStatus(status: string | null | undefined): string {
   return "未评";
 }
 
+function formatScore(score: number): string {
+  return String(Math.round((score + Number.EPSILON) * 100) / 100);
+}
+
 export function EvaluationListPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = location.state as { submitNotice?: string } | null;
+  const [submitNotice, setSubmitNotice] = useState(
+    routeState?.submitNotice ?? "",
+  );
   const [courses, setCourses] = useState<EvaluationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -31,6 +40,13 @@ export function EvaluationListPage() {
   const requestInFlight = useRef(false);
   const requestGeneration = useRef(0);
   const pullRefreshResult = useRef<"success" | "failure">("success");
+
+  useEffect(() => {
+    if (routeState?.submitNotice) {
+      setSubmitNotice(routeState.submitNotice);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location.pathname, navigate, routeState?.submitNotice]);
 
   useEffect(() => {
     return () => {
@@ -187,6 +203,21 @@ export function EvaluationListPage() {
           </button>
         </div>
 
+        {submitNotice ? (
+          <div className={styles.submitNotice} role="status">
+            <p>{submitNotice}</p>
+            <button
+              className={styles.retryButton}
+              type="button"
+              onClick={() => {
+                setSubmitNotice("");
+              }}
+            >
+              关闭
+            </button>
+          </div>
+        ) : null}
+
         {showNoCoursesLoading ? (
           <div className={styles.stateBox} role="status" aria-live="polite">
             <SpinLoading color="primary" />
@@ -247,9 +278,17 @@ export function EvaluationListPage() {
                         授课教师：{course.teacher_name}
                       </p>
                     </div>
-                    <span className={styles.statusTag}>
-                      {displayStatus(course.status)}
-                    </span>
+                    <div className={styles.statusGroup}>
+                      {course.evaluated_score !== null &&
+                      course.evaluated_score !== undefined ? (
+                        <span className={styles.scoreTag}>
+                          {formatScore(course.evaluated_score)} 分
+                        </span>
+                      ) : null}
+                      <span className={styles.statusTag}>
+                        {displayStatus(course.status)}
+                      </span>
+                    </div>
                   </Link>
                 </li>
               ))}

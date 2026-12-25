@@ -5,6 +5,7 @@ export interface EvaluationSummary {
   course_name: string;
   teacher_name: string;
   status?: string | null;
+  evaluated_score?: number | null;
 }
 
 export interface EvaluationOption {
@@ -25,7 +26,7 @@ export interface EvaluationDetail {
   teacher_name: string;
   indicators: EvaluationIndicator[];
   selections: Record<string, string>;
-  total_score: number;
+  total_score: number | null;
 }
 
 export interface EvaluationPresetResponse {

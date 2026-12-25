@@ -147,6 +147,7 @@ describe("EvaluationListPage", () => {
         course_name: "课程 C",
         teacher_name: "教师 C",
         status: "已评",
+        evaluated_score: 96.5,
       },
       {
         id: "3",
@@ -171,6 +172,7 @@ describe("EvaluationListPage", () => {
     expect(within(items[0]).getByText("未评")).toBeInTheDocument();
     expect(within(items[1]).getByText("未评")).toBeInTheDocument();
     expect(within(items[2]).getByText("已评")).toBeInTheDocument();
+    expect(within(items[2]).getByText("96.5 分")).toBeInTheDocument();
     expect(within(items[3]).getByText("已提交")).toBeInTheDocument();
     expect(within(items[4]).getByText("待审核")).toBeInTheDocument();
     expect(within(list).queryAllByRole("button")).toHaveLength(0);
@@ -178,7 +180,7 @@ describe("EvaluationListPage", () => {
     expect(links).toHaveLength(5);
     expect(links[0]).toHaveAttribute("href", "/evaluations/0");
     expect(links[0]).toHaveAccessibleName(/课程 A.*教师 A.*未评/);
-    expect(links[2]).toHaveAccessibleName(/课程 C.*教师 C.*已评/);
+    expect(links[2]).toHaveAccessibleName(/课程 C.*教师 C.*96\.5 分.*已评/);
     expect(links[3]).toHaveAccessibleName(/课程 D.*教师 D.*已提交/);
     expect(evaluationMocks.listEvaluations).toHaveBeenCalledWith();
     expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");

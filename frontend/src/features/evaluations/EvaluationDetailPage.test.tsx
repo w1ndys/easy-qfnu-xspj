@@ -212,6 +212,26 @@ describe("EvaluationDetailPage", () => {
     expect(sessionStorage.getItem("qfnu_auth_token")).toBe("token-1");
   });
 
+  it("未评课程不自动预选任何分数并显示尚未选择", async () => {
+    evaluationMocks.getEvaluationDetail.mockResolvedValue({
+      ...DETAIL,
+      selections: {},
+      total_score: null,
+    });
+
+    renderDetail();
+
+    await screen.findByRole("heading", { level: 1, name: "课程 A" });
+    expect(
+      screen
+        .getAllByRole("radio")
+        .every((option) => !(option as HTMLInputElement).checked),
+    ).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "当前总分与提交操作" }),
+    ).toHaveTextContent(/尚未选择/);
+  });
+
   it("仅当前标签页为演示会话时显示演示模式标识", async () => {
     const realView = renderDetail();
     await screen.findByRole("heading", { level: 1, name: "课程 A" });
@@ -326,11 +346,12 @@ describe("EvaluationDetailPage", () => {
     renderDetail();
     await screen.findByRole("heading", { level: 1, name: "课程 A" });
 
-    for (const target of [100, 98, 90, 89, 80, 70, 60, 50, 40]) {
+    for (const target of [98, 90, 89, 80, 70, 60, 50, 40]) {
       expect(
         screen.getByRole("button", { name: `${target} 分` }),
       ).toBeInTheDocument();
     }
+    expect(screen.queryByRole("button", { name: "100 分" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "30 分" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "20 分" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "10 分" })).not.toBeInTheDocument();
@@ -347,76 +368,6 @@ describe("EvaluationDetailPage", () => {
         await screen.findByText(`已应用 ${target} 分预设`),
       ).toBeInTheDocument();
     }
-  });
-
-  it("取消 100 分确认后不请求、不改变状态，且其他预设仍可继续使用", async () => {
-    const user = userEvent.setup();
-
-    renderDetail();
-    await screen.findByRole("heading", { level: 1, name: "课程 A" });
-    const groups = screen.getAllByRole("group");
-    const beforeSelections = [
-      ...within(groups[0]).getAllByRole("radio"),
-      ...within(groups[1]).getAllByRole("radio"),
-    ].map((option) => (option as HTMLInputElement).checked);
-
-    await user.click(screen.getByRole("button", { name: "100 分" }));
-
-    const dialog = await screen.findByRole("dialog", {
-      name: "应用 100 分预设？",
-    });
-    expect(dialog).toHaveAccessibleDescription(
-      "满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？",
-    );
-    await user.click(within(dialog).getByRole("button", { name: "取消" }));
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(evaluationMocks.applyEvaluationPreset).not.toHaveBeenCalled();
-    const afterSelections = [
-      ...within(screen.getAllByRole("group")[0]).getAllByRole("radio"),
-      ...within(screen.getAllByRole("group")[1]).getAllByRole("radio"),
-    ].map((option) => (option as HTMLInputElement).checked);
-    expect(afterSelections).toEqual(beforeSelections);
-    expect(
-      screen.getByRole("region", { name: "当前总分与提交操作" }),
-    ).toHaveTextContent(/当前总分\s*18\s*分/);
-    expect(screen.getByRole("button", { name: "100 分" })).toBeEnabled();
-
-    await user.click(screen.getByRole("button", { name: "98 分" }));
-    await waitFor(() => {
-      expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledWith(
-        "course-1",
-        98,
-      );
-    });
-    expect(await screen.findByText("目标 98 分，实际 17 分")).toBeInTheDocument();
-  });
-
-  it("确认 100 分预设后发起请求并采用后端结果", async () => {
-    const user = userEvent.setup();
-    evaluationMocks.applyEvaluationPreset.mockResolvedValue({
-      selections: { i1: "i1-a", i2: "i2-a" },
-      total_score: 100,
-    });
-
-    renderDetail();
-    await screen.findByRole("heading", { level: 1, name: "课程 A" });
-    await user.click(screen.getByRole("button", { name: "100 分" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: "应用 100 分预设？",
-    });
-    await user.click(within(dialog).getByRole("button", { name: "继续" }));
-
-    await waitFor(() => {
-      expect(evaluationMocks.applyEvaluationPreset).toHaveBeenCalledWith(
-        "course-1",
-        100,
-      );
-    });
-    expect(await screen.findByText("已应用 100 分预设")).toBeInTheDocument();
-    expect(
-      screen.getByRole("region", { name: "当前总分与提交操作" }),
-    ).toHaveTextContent(/当前总分\s*100\s*分/);
   });
 
   it("预设成功时整体替换选择，实际分数不同则同时展示目标与结果", async () => {
@@ -641,6 +592,10 @@ describe("EvaluationDetailPage", () => {
 
   it("确认提交发送当前选择，成功后返回列表并重新加载最新状态", async () => {
     const user = userEvent.setup();
+    evaluationMocks.submitEvaluation.mockResolvedValue({
+      ok: true,
+      message: "保存成功；90分以上的课程不能超过总课程量的40%",
+    });
     evaluationMocks.listEvaluations.mockResolvedValue([
       {
         id: "0",
@@ -672,6 +627,9 @@ describe("EvaluationDetailPage", () => {
       await screen.findByRole("heading", { level: 1, name: "评教课程" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("已提交")).toBeInTheDocument();
+    expect(
+      screen.getByText("保存成功；90分以上的课程不能超过总课程量的40%"),
+    ).toBeInTheDocument();
     expect(evaluationMocks.listEvaluations).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/提交成功/)).not.toBeInTheDocument();
     expect(localStorage.length).toBe(0);
@@ -736,7 +694,7 @@ describe("EvaluationDetailPage", () => {
     evaluationMocks.submitEvaluation
       .mockResolvedValueOnce({
         ok: false,
-        message: "当前课程不允许提交",
+        message: "90分以上的课程不能超过总课程量的40%",
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -760,7 +718,7 @@ describe("EvaluationDetailPage", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "当前课程不允许提交",
+      "90分以上的课程不能超过总课程量的40%",
     );
     expect(screen.getByRole("dialog", { name: "确认提交" })).toBeInTheDocument();
     expect(
@@ -895,22 +853,10 @@ describe("EvaluationDetailPage", () => {
     ).toHaveTextContent(/当前总分\s*10\s*分/);
   });
 
-  it("系统返回优先关闭 100 分和提交摘要抽屉并停留详情页", async () => {
+  it("系统返回优先关闭提交摘要抽屉并停留详情页", async () => {
     const user = userEvent.setup();
     renderDetail();
     await screen.findByRole("heading", { level: 1, name: "课程 A" });
-
-    await user.click(screen.getByRole("button", { name: "100 分" }));
-    await screen.findByRole("dialog", { name: "应用 100 分预设？" });
-    act(() => {
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-    expect(
-      screen.getByRole("heading", { level: 1, name: "课程 A" }),
-    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "提交评教" }));
     await screen.findByRole("dialog", { name: "确认提交" });

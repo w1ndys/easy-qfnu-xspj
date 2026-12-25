@@ -18,9 +18,7 @@ import { SESSION_EXPIRED_NOTICE } from "../../app/routeState";
 import { EvaluationConfirmDialog } from "./EvaluationConfirmDialog";
 import styles from "./EvaluationDetailPage.module.css";
 
-const PRESET_SCORES = [
-  100, 98, 90, 89, 80, 70, 60, 50, 40,
-] as const;
+const PRESET_SCORES = [98, 90, 89, 80, 70, 60, 50, 40] as const;
 
 function roundScore(score: number): number {
   return Math.round((score + Number.EPSILON) * 100) / 100;
@@ -116,7 +114,6 @@ export function EvaluationDetailPage() {
   const [presetTarget, setPresetTarget] = useState<number | null>(null);
   const [presetError, setPresetError] = useState("");
   const [presetResult, setPresetResult] = useState("");
-  const [confirming100, setConfirming100] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [submitValidationError, setSubmitValidationError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -126,10 +123,7 @@ export function EvaluationDetailPage() {
   const presetInteractionInFlight = useRef(false);
   const submissionInFlight = useRef(false);
   const backgroundLocked =
-    confirming100 ||
-    submitDialogOpen ||
-    presetTarget !== null ||
-    submitting;
+    submitDialogOpen || presetTarget !== null || submitting;
 
   const loadDetail = useCallback(async () => {
     if (requestInFlight.current) {
@@ -157,7 +151,6 @@ export function EvaluationDetailPage() {
     setPresetTarget(null);
     setPresetError("");
     setPresetResult("");
-    setConfirming100(false);
     setSubmitDialogOpen(false);
     setSubmitValidationError("");
     setSubmitting(false);
@@ -209,7 +202,6 @@ export function EvaluationDetailPage() {
     if (
       !detail ||
       presetInteractionInFlight.current ||
-      confirming100 ||
       submitDialogOpen
     ) {
       return;
@@ -286,25 +278,11 @@ export function EvaluationDetailPage() {
       !detail ||
       !courseId ||
       presetInteractionInFlight.current ||
-      confirming100 ||
       submitDialogOpen
     ) {
       return;
     }
-    if (targetScore === 100) {
-      setConfirming100(true);
-      return;
-    }
     void applyPreset(targetScore);
-  }
-
-  function cancel100Preset() {
-    setConfirming100(false);
-  }
-
-  function confirm100Preset() {
-    setConfirming100(false);
-    void applyPreset(100);
   }
 
   function handleOpenSubmit() {
@@ -347,7 +325,12 @@ export function EvaluationDetailPage() {
         return;
       }
       if (result.ok) {
-        navigate("/evaluations", { replace: true });
+        navigate("/evaluations", {
+          replace: true,
+          state: {
+            submitNotice: result.message,
+          },
+        });
         return;
       }
       setSubmitError(result.message || "提交未成功，请稍后重试");
@@ -526,8 +509,14 @@ export function EvaluationDetailPage() {
             <div className={styles.bottomTotal}>
               <span className={styles.bottomTotalLabel}>当前总分</span>
               <output className={styles.bottomTotalValue}>
-                {formatScore(totalScore)}
-                <span className={styles.bottomTotalUnit}> 分</span>
+                {Object.keys(selections).length === 0 ? (
+                  "尚未选择"
+                ) : (
+                  <>
+                    {formatScore(totalScore)}
+                    <span className={styles.bottomTotalUnit}> 分</span>
+                  </>
+                )}
               </output>
             </div>
             <button
@@ -541,16 +530,6 @@ export function EvaluationDetailPage() {
           </div>
         </section>
       ) : null}
-
-      <EvaluationConfirmDialog
-        open={confirming100}
-        title="应用 100 分预设？"
-        description="满分组合可能不符合教务系统的提交限制，后续提交可能失败。确定继续应用吗？"
-        cancelLabel="取消"
-        confirmLabel="继续"
-        onCancel={cancel100Preset}
-        onConfirm={confirm100Preset}
-      />
 
       <EvaluationConfirmDialog
         open={submitDialogOpen && detail !== null && submissionSummary !== null}
