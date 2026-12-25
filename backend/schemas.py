@@ -35,6 +35,7 @@ class EvaluationSummary(BaseModel):
     course_name: str
     teacher_name: str
     status: str | None = None
+    evaluated_score: float | None = None
 
 
 class EvaluationOption(BaseModel):
@@ -55,7 +56,7 @@ class EvaluationDetail(BaseModel):
     teacher_name: str
     indicators: list[EvaluationIndicator]
     selections: dict[str, str]
-    total_score: float
+    total_score: float | None
 
 
 class PresetRequest(BaseModel):

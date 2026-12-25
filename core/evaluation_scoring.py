@@ -20,6 +20,18 @@ def default_selections(detail: EvaluationDetail) -> dict[str, str]:
     }
 
 
+def saved_selections(detail: EvaluationDetail) -> dict[str, str]:
+    selections: dict[str, str] = {}
+    for indicator in detail.indicators:
+        selected = next(
+            (option for option in indicator.options if option.selected),
+            None,
+        )
+        if selected is not None:
+            selections[indicator.id] = selected.option_id
+    return selections
+
+
 def build_preset(detail: EvaluationDetail, target_score: int) -> tuple[dict[str, str], float]:
     totals: dict[int, dict[str, str]] = {0: {}}
     for indicator in detail.indicators:

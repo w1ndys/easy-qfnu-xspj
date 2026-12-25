@@ -240,7 +240,7 @@ def list_authenticated_evaluations(
     return run_protected_session(
         token,
         session,
-        lambda client: client.list_evaluations(),
+        lambda client: client.list_evaluations(include_scores=True),
     )
 
 

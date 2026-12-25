@@ -27,12 +27,22 @@ def test_demo_client_returns_fixed_courses_and_details_without_network(monkeypat
     assert [summary["status"] for summary in summaries] == ["未评", "已评", "已提交"]
     assert all("演示课程" in summary["course_name"] for summary in summaries)
     assert all("演示教师" in summary["teacher_name"] for summary in summaries)
+    with_scores = client.list_evaluations(include_scores=True)
+    assert [summary["evaluated_score"] for summary in with_scores] == [
+        None,
+        80.0,
+        84.0,
+    ]
 
     detail = client.get_evaluation_detail("demo-0")
     assert len(detail["indicators"]) == 5
-    assert len(detail["selections"]) == 5
+    assert detail["selections"] == {}
     assert all(len(indicator["options"]) == 5 for indicator in detail["indicators"])
-    assert detail["total_score"] == 100
+    assert detail["total_score"] is None
+
+    evaluated_detail = client.get_evaluation_detail("demo-1")
+    assert len(evaluated_detail["selections"]) == 5
+    assert evaluated_detail["total_score"] == 80
 
 
 def test_demo_preset_uses_core_scoring(monkeypatch):
@@ -52,7 +62,7 @@ def test_demo_submit_validates_and_isolates_state(monkeypatch):
     forbid_real_network(monkeypatch)
     first = DemoJwClient()
     second = DemoJwClient()
-    selections = first.get_evaluation_detail("demo-0")["selections"]
+    selections = first.build_preset("demo-0", 80)["selections"]
 
     with pytest.raises(JwClientError, match="尚未选择"):
         first.submit_evaluation("demo-0", {"i1": selections["i1"]})
@@ -95,13 +105,14 @@ def test_demo_login_full_flow_updates_list_and_logout_requires_new_session(monke
     submitted = http.post(
         "/api/evaluations/demo-0/submit",
         headers=headers,
-        json={"selections": detail.json()["selections"]},
+        json={"selections": preset.json()["selections"]},
     )
     assert submitted.status_code == 200
     assert submitted.json() == {"ok": True, "message": "保存成功"}
 
     refreshed = http.get("/api/evaluations", headers=headers)
     assert refreshed.json()[0]["status"] == "已提交"
+    assert refreshed.json()[0]["evaluated_score"] == 80
 
     assert http.post("/api/auth/logout", headers=headers).status_code == 200
     assert http.get("/api/evaluations", headers=headers).status_code == 401
@@ -124,9 +135,10 @@ def test_demo_sessions_do_not_share_submission_state(monkeypatch):
     second_token = http.post("/api/auth/demo-login").json()["token"]
     first_headers = {"Authorization": f"Bearer {first_token}"}
     second_headers = {"Authorization": f"Bearer {second_token}"}
-    selections = http.get(
-        "/api/evaluations/demo-0",
+    selections = http.post(
+        "/api/evaluations/demo-0/preset",
         headers=first_headers,
+        json={"target_score": 80},
     ).json()["selections"]
 
     assert (

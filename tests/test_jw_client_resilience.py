@@ -45,6 +45,14 @@ def make_response(status_code: int, text: str = "") -> requests.Response:
     return response
 
 
+def test_extract_alert_message_preserves_course_ratio_prompt():
+    message = JwClient._extract_alert_message(
+        '<script>alert("90分以上的课程不能超过总课程量的40%");</script>'
+    )
+
+    assert message == "90分以上的课程不能超过总课程量的40%"
+
+
 class FakeSession:
     def __init__(self, responses: list[requests.Response | Exception]) -> None:
         self.headers: dict[str, str] = {}
@@ -97,6 +105,27 @@ def test_list_requests_match_browser_referer_and_query():
         f"{BASE_URL}/jsxsd/xspj/xspj_find.do"
     )
     assert session.calls[1][2]["headers"]["Upgrade-Insecure-Requests"] == "1"
+
+
+def test_list_can_include_scores_parsed_from_checked_evaluation_options():
+    client = JwClient()
+    assessed_detail = (FIXTURES / "evaluation_detail_assessed.html").read_text()
+    session = install_session(
+        client,
+        [
+            make_response(200, XSPJ_FIND_HTML),
+            make_response(200, LIST_HTML),
+            make_response(200, assessed_detail),
+        ],
+    )
+
+    courses = client.list_evaluations(include_scores=True)
+
+    assert [course["status"] for course in courses] == ["未评", "已提交"]
+    assert [course["evaluated_score"] for course in courses] == [None, 15.0]
+    assert session.calls[2][1] == (
+        f"{BASE_URL}/jsxsd/xspj/xspj_edit.do?key=b"
+    )
 
 
 def test_list_retries_404_and_refetches_batch_path(monkeypatch):

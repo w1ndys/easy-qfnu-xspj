@@ -131,7 +131,14 @@ def parse_evaluation_detail(
                 if score_input and score_input.get("value")
                 else 0.0
             )
-            options.append(EvaluationOption(option_id=option_id, label=label, score=score))
+            options.append(
+                EvaluationOption(
+                    option_id=option_id,
+                    label=label,
+                    score=score,
+                    selected=radio.has_attr("checked") or radio.has_attr("selected"),
+                )
+            )
         if options:
             indicators.append(EvaluationIndicator(id=indicator_id, title=title, options=options))
 

@@ -5,7 +5,12 @@ import pytest
 from core.evaluation_models import EvaluationPayloadError, EvaluationSummary
 from core.evaluation_parser import parse_evaluation_detail
 from core.evaluation_payload import build_submit_payload, score_text
-from core.evaluation_scoring import build_preset, calculate_total, default_selections
+from core.evaluation_scoring import (
+    build_preset,
+    calculate_total,
+    default_selections,
+    saved_selections,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -29,6 +34,12 @@ def test_default_selections_choose_first_option_for_each_indicator():
     detail = load_detail()
 
     assert default_selections(detail) == {"i1": "i1-a", "i2": "i2-a"}
+
+
+def test_saved_selections_only_succeed_checked_options():
+    detail = load_detail()
+
+    assert saved_selections(detail) == {}
 
 
 def test_calculate_total_sums_selected_option_scores():

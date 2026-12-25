@@ -88,3 +88,29 @@ def test_parse_evaluation_detail_extracts_static_params_and_options():
     assert detail.indicators[0].options[0].score == 10.0
     assert detail.indicators[1].options[1].label == "中"
     assert detail.indicators[1].options[1].score == 7.0
+
+
+def test_parse_evaluation_detail_preserves_checked_options():
+    summary = EvaluationSummary(
+        id="1",
+        course_name="匿名课程 B",
+        teacher_name="匿名教师 B",
+        status="已评",
+        row={"操作": {"href": "/jsxsd/xspj/xspj_edit.do?key=b"}},
+    )
+
+    detail = parse_evaluation_detail(
+        read_fixture("evaluation_detail_assessed.html"),
+        summary,
+    )
+
+    assert [
+        option.option_id
+        for option in detail.indicators[0].options
+        if option.selected
+    ] == ["i1-b"]
+    assert [
+        option.option_id
+        for option in detail.indicators[1].options
+        if option.selected
+    ] == ["i2-b"]

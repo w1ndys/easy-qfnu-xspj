@@ -2,6 +2,8 @@ import base64
 import logging
 import re
 import time
+from dataclasses import replace
+from html import unescape
 from typing import NoReturn
 
 import requests
@@ -22,7 +24,7 @@ from core.evaluation_parser import (
 )
 from core.evaluation_payload import build_submit_payload
 from core.evaluation_scoring import build_preset as build_score_preset
-from core.evaluation_scoring import calculate_total, default_selections
+from core.evaluation_scoring import calculate_total, saved_selections
 from backend.services.upstream_diagnostics import (
     response_content_type,
     safe_body_preview,
@@ -153,7 +155,7 @@ class JwClient:
             raise JwUpstreamError("教务系统暂时不可用，请稍后重试")
         return status
 
-    def list_evaluations(self) -> list[dict]:
+    def list_evaluations(self, include_scores: bool = False) -> list[dict]:
         response = self._get_xspj_list_response()
         url = f"{self.base_url}/jsxsd/xspj/xspj_list.do{self.xspj_path}"
         rows = extract_table_rows(response.text)
@@ -178,7 +180,35 @@ class JwClient:
 
         self.courses = summaries_from_rows(rows)
         self.detail_cache.clear()
+        if include_scores:
+            self._populate_evaluated_scores()
         return [to_summary_dict(summary) for summary in self.courses]
+
+    def _populate_evaluated_scores(self) -> None:
+        for index, summary in enumerate(self.courses):
+            if summary.status not in {"已评", "已提交"}:
+                continue
+            try:
+                self.get_evaluation_detail(summary.id)
+            except (JwClientError, ValueError, requests.RequestException) as error:
+                logger.warning(
+                    "evaluation_score_unavailable course_index=%d error_type=%s "
+                    "upstream_status=%s body_preview=%s",
+                    index,
+                    type(error).__name__,
+                    upstream_status_code(error),
+                    safe_body_preview(getattr(error, "response", None)),
+                )
+                continue
+
+            detail = self.detail_cache[summary.id]
+            selections = saved_selections(detail)
+            if len(selections) != len(detail.indicators):
+                continue
+            self.courses[index] = replace(
+                summary,
+                evaluated_score=calculate_total(detail.indicators, selections),
+            )
 
     def get_evaluation_detail(self, course_id: str) -> dict:
         if course_id in self.detail_cache:
@@ -263,8 +293,16 @@ class JwClient:
 
     @staticmethod
     def _extract_alert_message(response_text: str) -> str:
-        match = re.search(r"alert\('(.*)'\)", response_text)
-        return match.group(1) if match else response_text[:120]
+        match = re.search(
+            r"""alert\s*\(\s*(?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)")\s*\)""",
+            response_text,
+            re.DOTALL,
+        )
+        if not match:
+            return response_text[:120]
+        message = match.group(1) if match.group(1) is not None else match.group(2)
+        message = re.sub(r"\\(['\"\\])", r"\1", message)
+        return unescape(message.replace("\\n", "\n")).strip()
 
     def _get_xspj_path(self) -> str:
         response = self.session.get(
@@ -417,6 +455,10 @@ class JwClient:
 
     def _detail_response(self, course_id: str) -> dict:
         detail = self.detail_cache[course_id]
-        selections = default_selections(detail)
-        total_score = calculate_total(detail.indicators, selections)
+        selections = saved_selections(detail)
+        total_score = (
+            calculate_total(detail.indicators, selections)
+            if selections
+            else None
+        )
         return to_detail_dict(detail, selections, total_score)

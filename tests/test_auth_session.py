@@ -47,7 +47,7 @@ class FakeJwClient:
         if self.login_error is not None:
             raise self.login_error
 
-    def list_evaluations(self) -> list[dict]:
+    def list_evaluations(self, include_scores: bool = False) -> list[dict]:
         if self.list_error is not None:
             raise self.list_error
         self.list_calls += 1

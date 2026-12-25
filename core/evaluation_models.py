@@ -10,6 +10,7 @@ class EvaluationOption:
     option_id: str
     label: str
     score: float
+    selected: bool = False
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class EvaluationSummary:
     course_name: str
     teacher_name: str
     status: str | None = None
+    evaluated_score: float | None = None
     row: dict = field(default_factory=dict)
 
 
@@ -62,13 +64,14 @@ def to_summary_dict(summary: EvaluationSummary) -> dict:
         "course_name": summary.course_name,
         "teacher_name": summary.teacher_name,
         "status": summary.status,
+        "evaluated_score": summary.evaluated_score,
     }
 
 
 def to_detail_dict(
     detail: EvaluationDetail,
     selections: dict[str, str],
-    total_score: float,
+    total_score: float | None,
 ) -> dict:
     return {
         "id": detail.id,
